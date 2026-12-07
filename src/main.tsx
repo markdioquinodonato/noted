@@ -4,6 +4,7 @@ import './index.css';
 import './lib/theme';
 import { App } from './app/App';
 import { isDesktopApp } from './lib/platform';
+import { flushAllSavers } from './features/notes/noteSaver';
 
 // After a new deploy, an open tab may request code-split files from the previous
 // build that no longer exist. Reload once to pick up the current version instead
@@ -35,8 +36,26 @@ if (isDesktopApp()) {
 // Web only: immutable app assets enter this cache. Auth/API requests are never cached.
 if (import.meta.env.PROD && !isDesktopApp() && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadingForUpdate = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      void flushAllSavers().finally(() => window.location.reload());
+    });
+
     void navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })
+      .then((registration) => {
+        const checkForUpdate = () => {
+          if (navigator.onLine) void registration.update().catch(() => undefined);
+        };
+        checkForUpdate();
+        window.setInterval(checkForUpdate, 60 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkForUpdate();
+        });
+      })
       .catch(() => undefined);
   });
 }
