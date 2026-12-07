@@ -62,12 +62,10 @@ export function providerUrl(options: Options, version?: string): URL {
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
   if (version) url.searchParams.set("version", version);
   if (options.pass === "primary") {
-    if (options.language === "multi") {
-      ["tl", "en"].forEach((l) => url.searchParams.append("language_hint", l));
-    }
     options.vocabulary.forEach((v) => url.searchParams.append("keyterm", v));
   }
-  // Review uses the same original audio without lexical/language bias. No repeated clear sections.
+  // No language hints: Nova-3 multilingual auto-detects the language. Review uses the same
+  // original audio without lexical bias. No repeated clear sections.
   return url;
 }
 export interface ProviderWord {

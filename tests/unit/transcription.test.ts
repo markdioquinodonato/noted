@@ -83,7 +83,7 @@ describe('audio integrity and bounded provider requests', () => {
       validateOptions({ language: 'multi', mode: 'strict', vocabulary: ['x\ny'], pass: 'primary' }),
     ).toThrow();
   });
-  it('uses supported diarization and code-switch hints; unbiased review omits hints', () => {
+  it('uses multilingual automatic language detection and unbiased review', () => {
     const primary = providerUrl({
       language: 'multi',
       mode: 'strict',
@@ -92,7 +92,8 @@ describe('audio integrity and bounded provider requests', () => {
     });
     expect(primary.searchParams.get('diarize_model')).toBe('v2');
     expect(primary.searchParams.has('diarize')).toBe(false);
-    expect(primary.searchParams.getAll('language_hint')).toEqual(['tl', 'en']);
+    expect(primary.searchParams.get('language')).toBe('multi');
+    expect(primary.searchParams.has('language_hint')).toBe(false);
     expect(primary.searchParams.get('filler_words')).toBe('true');
     expect(primary.searchParams.get('smart_format')).toBe('false');
     const review = providerUrl({

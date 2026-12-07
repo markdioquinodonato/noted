@@ -25,7 +25,7 @@ test('guest can capture a camera photo and recognize English text entirely offli
   const image = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
-    canvas.height = 320;
+    canvas.height = 360;
     const c = canvas.getContext('2d')!;
     c.fillStyle = 'white';
     c.fillRect(0, 0, 1200, 320);
@@ -34,6 +34,8 @@ test('guest can capture a camera photo and recognize English text entirely offli
     c.fillText('NOTED GUEST SCANNER', 40, 110);
     c.font = '36px Arial';
     c.fillText('Local notes stay on this device', 40, 200);
+    c.font = 'bold 32px Arial';
+    c.fillText('Magandang araw Pilipinas', 40, 285);
     return canvas.toDataURL('image/png').split(',')[1];
   });
   await page.evaluate(async () => {
@@ -63,6 +65,9 @@ test('guest can capture a camera photo and recognize English text entirely offli
   await expect(page.getByRole('textbox', { name: 'Recognized text', exact: true })).toHaveValue(
     /NOTED GUEST SCANNER/,
     { timeout: 40000 },
+  );
+  await expect(page.getByRole('textbox', { name: 'Recognized text', exact: true })).toHaveValue(
+    /Magandang araw Pilipinas/i,
   );
   await page
     .getByRole('textbox', { name: 'Recognized text', exact: true })

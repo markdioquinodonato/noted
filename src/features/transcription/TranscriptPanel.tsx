@@ -53,7 +53,6 @@ export function TranscriptPanel({
   const [error, setError] = useState(''),
     [consent, setConsent] = useState(false);
   const [mode, setMode] = useState<TranscriptMode>('strict');
-  const [language, setLanguage] = useState<TranscriptJob['language']>('multi');
   const [vocabulary, setVocabulary] = useState(''),
     [normalize, setNormalize] = useState(false);
   const [position, setPosition] = useState(0);
@@ -132,7 +131,7 @@ export function TranscriptPanel({
         audio: blob,
         duration: samples.length / SAMPLE_RATE,
         mode,
-        language,
+        language: 'multi',
         vocabulary: vocabulary
           .split(',')
           .map((v) => v.trim())
@@ -170,7 +169,7 @@ export function TranscriptPanel({
       const samples = decoded.current ?? (await decodeAudio(job.audio));
       decoded.current = samples;
       if (abort.signal.aborted) return;
-      const next = await processJob(job, samples, abort.signal, (value) => {
+      const next = await processJob({ ...job, language: 'multi' }, samples, abort.signal, (value) => {
         if (mounted.current) setJob(value);
       });
       if (mounted.current)
@@ -195,15 +194,35 @@ export function TranscriptPanel({
       (sum, r) => (sum === null || r!.estimatedCost === null ? null : sum + r!.estimatedCost),
       0,
     );
+  const detectedLanguages = [
+    ...new Set(
+      job?.chunks.flatMap((chunk) => [chunk.result, chunk.review])
+        .flatMap((result) => result?.languages ?? []) ?? [],
+    ),
+  ];
+  const languageName = (code: string) => {
+    if (code === 'tl' || code === 'fil') return 'Filipino / Tagalog';
+    try {
+      return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
   if (!loaded) return <p role="status">Loading saved transcription…</p>;
   return (
     <section className="space-y-3 border-t pt-3" aria-label="Recording transcription">
       <h3 className="font-semibold">Transcribe recorded audio</h3>
       <p className="text-xs text-muted-foreground">
-        Tagalog, English and Taglish. No guaranteed accuracy. Listen to the original when reviewing.
+        Language is detected automatically, including multilingual speech. No guaranteed accuracy. Listen to the original when reviewing.
         Filipino filler retention, speaker assignments and overlapping speech are not yet verified
         on a local benchmark.
       </p>
+      {detectedLanguages.length > 0 && (
+        <p className="text-xs text-muted-foreground" role="status">
+          Detected language{detectedLanguages.length === 1 ? '' : 's'}:{' '}
+          {detectedLanguages.map(languageName).join(' · ')}
+        </p>
+      )}
       {!available && (
         <p role="status" className="text-sm">
           {availability.isLoading
@@ -213,7 +232,7 @@ export function TranscriptPanel({
       )}
       {!job && (
         <>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2">
             <label className="text-sm">
               Transcription mode
               <select
@@ -224,19 +243,6 @@ export function TranscriptPanel({
               >
                 <option value="strict">Strict Verbatim (default)</option>
                 <option value="clean">Clean Transcript</option>
-              </select>
-            </label>
-            <label className="text-sm">
-              Spoken languages
-              <select
-                className="mt-1 w-full rounded border bg-background p-2"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value as TranscriptJob['language'])}
-                disabled={busy}
-              >
-                <option value="multi">Taglish / automatic multilingual</option>
-                <option value="tl">Filipino / Tagalog</option>
-                <option value="en">English</option>
               </select>
             </label>
           </div>

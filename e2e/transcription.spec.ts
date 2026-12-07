@@ -32,6 +32,8 @@ test('prepares real WAV, autosaves edits, restores, exports and deletes without 
   await showNoteTools(page);
   await page.getByRole('button', { name: 'Voice', exact: true }).click();
   await expect(page.getByLabel('Transcription mode')).toHaveValue('strict');
+  await expect(page.getByLabel('Spoken languages')).toHaveCount(0);
+  await expect(page.getByText(/Language is detected automatically/)).toBeVisible();
   await page
     .getByLabel('Choose audio')
     .setInputFiles({ name: 'silence.wav', mimeType: 'audio/wav', buffer: silentWav() });

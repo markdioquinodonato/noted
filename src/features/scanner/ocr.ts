@@ -6,7 +6,7 @@ export async function createScannerWorker(
 ): Promise<Worker> {
   const { createWorker, OEM } = await import('tesseract.js');
   const path = new URL(`${import.meta.env.BASE_URL}ocr/`, window.location.origin).href;
-  return createWorker('eng', OEM.LSTM_ONLY, {
+  return createWorker('eng+tgl', OEM.LSTM_ONLY, {
     workerPath: `${path}worker.min.js`,
     corePath: `${path}tesseract-core-lstm.wasm.js`,
     langPath: path,
@@ -34,7 +34,9 @@ export async function prepareScanImage(file: File): Promise<Blob> {
     if (!context) throw new Error('Image processing is unavailable.');
     context.fillStyle = 'white';
     context.fillRect(0, 0, canvas.width, canvas.height);
+    context.filter = 'grayscale(1) contrast(1.4)';
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.filter = 'none';
     return await canvasToBlob(canvas);
   } finally {
     image.close();
@@ -91,7 +93,7 @@ export function readableWords(page: Page, minConfidence = 55): DetectedWord[] {
       for (const line of paragraph.lines)
         for (const word of line.words) {
           const text = word.text.trim();
-          if (word.confidence < minConfidence || !/[A-Za-z0-9]{2,}/.test(text)) continue;
+          if (word.confidence < minConfidence || !/[\p{L}\p{N}]{2,}/u.test(text)) continue;
           words.push({ text, confidence: word.confidence, ...word.bbox });
         }
   return words;
@@ -100,7 +102,8 @@ export function readableWords(page: Page, minConfidence = 55): DetectedWord[] {
 /** Word-overlap similarity between two detections (0–1), used to wait for a steady shot. */
 export function similarity(a: DetectedWord[], b: DetectedWord[]): number {
   if (!a.length || !b.length) return 0;
-  const norm = (w: DetectedWord) => w.text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const norm = (w: DetectedWord) =>
+    w.text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const sa = new Set(a.map(norm)),
     sb = new Set(b.map(norm));
   let shared = 0;

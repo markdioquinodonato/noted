@@ -13,8 +13,13 @@ await copyFile(
   join(dirname(require.resolve('tesseract.js-core/package.json')), 'tesseract-core-lstm.wasm.js'),
   join(target, 'tesseract-core-lstm.wasm.js'),
 );
-const data = dirname(require.resolve('@tesseract.js-data/eng/package.json'));
-await copyFile(join(data, '4.0.0_best_int/eng.traineddata.gz'), join(target, 'eng.traineddata.gz'));
+for (const language of ['eng', 'tgl']) {
+  const data = dirname(require.resolve(`@tesseract.js-data/${language}/package.json`));
+  await copyFile(
+    join(data, `${language === 'eng' ? '4.0.0_best_int' : '4.0.0'}/${language}.traineddata.gz`),
+    join(target, `${language}.traineddata.gz`),
+  );
+}
 await copyFile(
   join(dirname(require.resolve('tesseract.js-core/package.json')), 'LICENSE'),
   join(target, 'TESSERACT-LICENSE'),

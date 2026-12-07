@@ -93,4 +93,4 @@ The repository was already entirely untracked at inspection, so Git has no commi
 
 [Tiptap React](https://tiptap.dev/docs/editor/getting-started/install/react), [Tiptap Markdown](https://tiptap.dev/docs/editor/markdown/getting-started/basic-usage), [Supabase private buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals), [storage access policies](https://supabase.com/docs/guides/storage/security/access-control), [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages/create), [Rolldown code splitting](https://rolldown.rs/reference/OutputOptions.codeSplitting).
 
-The subsequent [login and Guest Mode upgrade](AUTH-AND-GUEST-MODE.md) adds local English camera OCR, account menus, stronger session cleanup and stricter migration verification without another database migration.
+The subsequent [login and Guest Mode upgrade](AUTH-AND-GUEST-MODE.md) adds local English and Tagalog camera OCR, account menus, stronger session cleanup and stricter migration verification without another database migration.

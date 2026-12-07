@@ -12,11 +12,11 @@ The **Guest account menu** includes login, registration, import/export and Guest
 
 ## Local camera text scanner
 
-The sidebar scanner supports camera permission, a live preview, capture, image selection, real English OCR, editable recognition results, and saving the result as an actual note. Camera tracks and recognition workers are released on close. Unsupported/denied camera access still allows image selection.
+The sidebar scanner supports camera permission, a live preview, steadier auto-capture, image selection, local English and Tagalog OCR, editable recognition results, and saving the result as an actual note. Camera tracks and recognition workers are released on close. Unsupported/denied camera access still allows image selection.
 
-Recognition uses `tesseract.js` and `@tesseract.js-data/eng`. `scripts/prepare-ocr.mjs` copies the packaged worker, baseline WASM core, English model and license into generated `public/ocr/` files before development/build. No external image service or account is used. Production builds cache these same-origin files with the app shell. Offline recognition is verified after that cache has installed.
+Recognition uses `tesseract.js`, `@tesseract.js-data/eng`, and `@tesseract.js-data/tgl`. `scripts/prepare-ocr.mjs` copies the packaged worker, baseline WASM core, English and Tagalog models, and license into generated `public/ocr/` files before development/build. Camera and uploaded images are enhanced locally; no external image service or account is used. Production builds cache these same-origin files with the app shell. Offline recognition is verified after that cache has installed.
 
-The scanner accepts PNG/JPEG/WebP up to 10 MB and 25 megapixels, and downsizes images before recognition. Current recognition is intended for printed English. Handwriting and other languages are not advertised as supported. Tests use a synthetic camera plus generated printed-text images; no personal camera hardware or images were accessed.
+The scanner accepts PNG/JPEG/WebP up to 10 MB and 25 megapixels, and downsizes images before recognition. Recognition targets printed English and Tagalog. Handwriting and other languages are not advertised as supported. Tests use a synthetic camera plus generated printed English and Tagalog images; no personal camera hardware or images were accessed.
 
 ## Authentication and isolation
 

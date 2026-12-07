@@ -244,7 +244,7 @@ function ScannerBody({
   const capture = useCallback(async () => {
     const el = video.current;
     if (!el) return;
-    const frame = grabFrame(el, 2400, false);
+    const frame = grabFrame(el, 2400, true);
     if (!frame) return;
     try {
       await review(await canvasToBlob(frame));
@@ -300,12 +300,12 @@ function ScannerBody({
             y1: word.y1 * scale,
           }));
           const avg = mapped.reduce((s, x) => s + x.confidence, 0) / (mapped.length || 1);
-          const good = mapped.length >= 3 && avg >= 68;
-          stable = good && similarity(mapped, previous) >= 0.6 ? stable + 1 : good ? 1 : 0;
+          const good = mapped.length >= 3 && avg >= 72;
+          stable = good && similarity(mapped, previous) >= 0.72 ? stable + 1 : good ? 1 : 0;
           previous = mapped;
           setDetected(mapped);
           setSteady(stable);
-          if (autoRef.current && stable >= 2) {
+          if (autoRef.current && stable >= 3) {
             stopped = true;
             void capture();
             return;
