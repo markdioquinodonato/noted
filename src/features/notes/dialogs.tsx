@@ -133,6 +133,7 @@ function NameForm({
 export function ConfirmDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   title,
   description,
   confirmLabel,
@@ -141,6 +142,7 @@ export function ConfirmDialog({
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   title: string;
   description: ReactNode;
   confirmLabel: string;
@@ -149,7 +151,7 @@ export function ConfirmDialog({
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <ConfirmBody
           title={title}
           description={description}

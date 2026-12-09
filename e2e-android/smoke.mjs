@@ -130,11 +130,9 @@ await step('Android back button navigates inside the app instead of quitting', a
   const libraryHeight = await page.evaluate(() => window.innerHeight);
   await page.getByText(title).first().click();
   await expect(page).toHaveURL(/\/notes\/[0-9a-f-]{36}/);
-  // Opening a note focuses the body. Let Android dismiss the IME first so
-  // KEYCODE_BACK reaches the activity instead of being consumed by the keyboard.
+  // The editor waits for a tap before focusing the note body on a phone.
   const body = page.getByRole('textbox', { name: 'Note content' });
-  await expect(body).toBeFocused();
-  await body.evaluate((element) => element.blur());
+  await expect(body).toBeVisible();
   const isKeyboardVisible = () =>
     page.evaluate((height) => window.innerHeight < height - 60, libraryHeight);
   if (await isKeyboardVisible()) {
@@ -151,7 +149,8 @@ await step('Android back button navigates inside the app instead of quitting', a
 
 await step('export as .txt opens the Android save dialog and saves', async () => {
   const more = page.getByRole('button', { name: 'More note actions' });
-  if (!(await more.isVisible())) await page.getByText(title).first().click();
+  await page.getByText(title).first().click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await more.click();
   await page.getByRole('menuitem', { name: 'Export as .txt' }).click();
   // System "Save to" picker (DocumentsUI) — confirm with its SAVE button, found via

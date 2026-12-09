@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import type { RefObject } from 'react';
 import { useRepo } from '@/app/RepositoryProvider';
@@ -28,28 +27,39 @@ const ACTIONS = {
   bullets: 'Bullet summary',
   explain: 'Explain simply',
 };
+export interface AiSource {
+  text: string;
+  range: { from: number; to: number } | null;
+  snapshot: string;
+}
+
 export function AiAssistant({
   bodyRef,
-  disabled,
+  source,
+  action,
+  onActionChange,
+  onClose,
   onTitle,
+  returnFocus,
 }: {
   bodyRef: RefObject<RichEditorHandle | null>;
-  disabled: boolean;
+  source: AiSource;
+  action: string;
+  onActionChange(action: string): void;
+  onClose(): void;
   onTitle(title: string): void;
+  returnFocus(event: Event): void;
 }) {
   const { repo } = useRepo();
-  const [open, setOpen] = useState(false);
-  const [action, setAction] = useState('summarize');
-  const [source, setSource] = useState('');
-  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
-  const [snapshot, setSnapshot] = useState('');
+  const { text, range, snapshot } = source;
+  const appliedToBody = useRef(false);
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const availability = useQuery({
     queryKey: ['ai-available', repo.scope],
-    enabled: open && repo.kind === 'cloud',
+    enabled: repo.kind === 'cloud',
     retry: false,
     queryFn: async () => {
       const { data, error } = await supabase!.functions.invoke('ai-writer', {
@@ -81,164 +91,151 @@ export function AiAssistant({
         .focus()
         .insertContentAt(editor.state.doc.content.size, textDocument(result).content ?? [])
         .run();
-    setOpen(false);
+    appliedToBody.current = action !== 'title';
+    onClose();
   };
   return (
-    <>
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={disabled}
-        onClick={() => {
-          const editor = bodyRef.current?.getEditor();
-          if (!editor) return;
-          const { from, to, empty } = editor.state.selection;
-          setRange(empty ? null : { from, to });
-          setSource(empty ? editor.getText() : editor.state.doc.textBetween(from, to, '\n'));
-          setSnapshot(JSON.stringify(editor.getJSON()));
-          setResult('');
-          setError('');
-          setConfirm(false);
-          setOpen(true);
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o && !busy) onClose();
+      }}
+    >
+      <DialogContent
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+        onCloseAutoFocus={(event) => {
+          if (appliedToBody.current) {
+            event.preventDefault();
+            bodyRef.current?.focus();
+          } else returnFocus(event);
         }}
       >
-        <Sparkles />
-        AI Assistant
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(o) => {
-          if (!busy) setOpen(o);
-        }}
-      >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>AI Writing Assistant</DialogTitle>
-            <DialogDescription>
-              Generating sends {range ? 'your selected text' : 'this note’s text'} to Anthropic.
-              Review the result before applying it. Up to 20 requests per hour.
-            </DialogDescription>
-          </DialogHeader>
-          {repo.kind !== 'cloud' || availability.isError || availability.data === false ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              AI is unavailable. A signed-in account, deployed ai-writer function, and server-side
-              provider credentials are required. No note text has been sent.
+        <DialogHeader>
+          <DialogTitle>AI Writing Assistant</DialogTitle>
+          <DialogDescription>
+            Generating sends {range ? 'your selected text' : 'this note’s text'} to Anthropic.
+            Review the result before applying it. Up to 20 requests per hour.
+          </DialogDescription>
+        </DialogHeader>
+        {repo.kind !== 'cloud' || availability.isError || availability.data === false ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            AI is unavailable. A signed-in account, deployed ai-writer function, and server-side
+            provider credentials are required. No note text has been sent.
+          </p>
+        ) : (
+          <>
+            <select
+              aria-label="AI action"
+              className="rounded border bg-background p-2 text-sm"
+              value={action}
+              disabled={busy}
+              onChange={(e) => onActionChange(e.target.value)}
+            >
+              {Object.entries(ACTIONS).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              {text.length.toLocaleString()} characters · {range ? 'Selection' : 'Entire note'}
             </p>
-          ) : (
-            <>
-              <select
-                aria-label="AI action"
-                className="rounded border bg-background p-2 text-sm"
-                value={action}
-                disabled={busy}
-                onChange={(e) => setAction(e.target.value)}
-              >
-                {Object.entries(ACTIONS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-muted-foreground">
-                {source.length.toLocaleString()} characters · {range ? 'Selection' : 'Entire note'}
-              </p>
-              <Button
-                disabled={busy || availability.isLoading || !source.trim() || source.length > 20000}
-                onClick={async () => {
-                  setBusy(true);
-                  setError('');
-                  setResult('');
-                  setConfirm(false);
-                  try {
-                    const { data, error } = await supabase!.functions.invoke('ai-writer', {
-                      body: { action, text: source },
-                    });
-                    if (error) {
-                      let message =
-                        'Could not generate. Check your session, provider configuration and usage limit.';
-                      try {
-                        const body = await error.context?.json();
-                        if (body?.error) message = body.error;
-                      } catch {
-                        /* no response */
-                      }
-                      throw new Error(message);
+            <Button
+              disabled={busy || availability.isLoading || !text.trim() || text.length > 20000}
+              onClick={async () => {
+                setBusy(true);
+                setError('');
+                setResult('');
+                setConfirm(false);
+                try {
+                  const { data, error } = await supabase!.functions.invoke('ai-writer', {
+                    body: { action, text },
+                  });
+                  if (error) {
+                    let message =
+                      'Could not generate. Check your session, provider configuration and usage limit.';
+                    try {
+                      const body = await error.context?.json();
+                      if (body?.error) message = body.error;
+                    } catch {
+                      /* no response */
                     }
-                    if (!data?.text) throw new Error('No result returned.');
-                    setResult(data.text);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
+                    throw new Error(message);
                   }
+                  if (!data?.text) throw new Error('No result returned.');
+                  setResult(data.text);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? 'Generating…' : 'Generate with Anthropic'}
+            </Button>
+            {text.length > 20000 && (
+              <p role="alert" className="text-sm text-destructive">
+                Select fewer than 20,000 characters.
+              </p>
+            )}
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {result && (
+          <>
+            <textarea
+              aria-label="AI result preview"
+              value={result}
+              onChange={(e) => setResult(e.target.value)}
+              className="min-h-40 w-full rounded border bg-background p-3 text-sm"
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => apply(false)}>
+                Insert{action === 'title' ? ' as title' : ''}
+              </Button>
+              <Button variant="outline" onClick={() => setConfirm(true)}>
+                Replace{range ? ' selection' : ' note'}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(result)
+                    .then(() => toast.success('Copied'))
+                    .catch(() =>
+                      setError('Clipboard unavailable. Select and copy the result manually.'),
+                    );
                 }}
               >
-                {busy ? 'Generating…' : 'Generate with Anthropic'}
+                Copy
               </Button>
-              {source.length > 20000 && (
-                <p role="alert" className="text-sm text-destructive">
-                  Select fewer than 20,000 characters.
+            </div>
+            {confirm && (
+              <div className="rounded border border-destructive p-3 text-sm">
+                <p>
+                  Replace{' '}
+                  {action === 'title'
+                    ? 'the title'
+                    : range
+                      ? 'the selected text'
+                      : 'the entire note body'}{' '}
+                  with this result?
                 </p>
-              )}
-            </>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {result && (
-            <>
-              <textarea
-                aria-label="AI result preview"
-                value={result}
-                onChange={(e) => setResult(e.target.value)}
-                className="min-h-40 w-full rounded border bg-background p-3 text-sm"
-              />
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => apply(false)}>
-                  Insert{action === 'title' ? ' as title' : ''}
-                </Button>
-                <Button variant="outline" onClick={() => setConfirm(true)}>
-                  Replace{range ? ' selection' : ' note'}
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard
-                      .writeText(result)
-                      .then(() => toast.success('Copied'))
-                      .catch(() =>
-                        setError('Clipboard unavailable. Select and copy the result manually.'),
-                      );
-                  }}
-                >
-                  Copy
+                <Button size="sm" className="mt-2" onClick={() => apply(true)}>
+                  Confirm replacement
                 </Button>
               </div>
-              {confirm && (
-                <div className="rounded border border-destructive p-3 text-sm">
-                  <p>
-                    Replace{' '}
-                    {action === 'title'
-                      ? 'the title'
-                      : range
-                        ? 'the selected text'
-                        : 'the entire note body'}{' '}
-                    with this result?
-                  </p>
-                  <Button size="sm" className="mt-2" onClick={() => apply(true)}>
-                    Confirm replacement
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-          <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-        </DialogContent>
-      </Dialog>
-    </>
+            )}
+          </>
+        )}
+        <Button variant="ghost" disabled={busy} onClick={onClose}>
+          Cancel
+        </Button>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -22,6 +22,7 @@ import { qk } from './hooks';
 export function VersionHistoryDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   noteId,
   current,
   beforeRestore,
@@ -29,6 +30,7 @@ export function VersionHistoryDialog({
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   noteId: string;
   current: { title: string; content: string };
   beforeRestore: () => Promise<void>;
@@ -36,7 +38,10 @@ export function VersionHistoryDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(640px,90dvh)] max-w-[calc(100%-1.5rem)] flex-col gap-0 p-0 sm:max-w-3xl">
+      <DialogContent
+        className="flex h-[min(640px,90dvh)] max-w-[calc(100%-1.5rem)] flex-col gap-0 p-0 sm:max-w-3xl"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <HistoryBody
           noteId={noteId}
           current={current}

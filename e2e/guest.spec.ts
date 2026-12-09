@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { closeEditor, expandNavigationSection, openNewEditor, showNoteTools } from './noteTools';
+import { closeEditor, expandNavigationSection, openNewEditor, showMoreActions } from './noteTools';
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1000) < 768;
 
@@ -60,7 +60,7 @@ test('edit, search, archive, trash, restore and permanent delete', async ({ page
 
   // Archive Alpha
   await page.getByTestId('note-row').filter({ hasText: 'Alpha' }).click();
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(page.getByText('Archived — hidden from your main notes.')).toBeVisible();
   await closeEditor(page);
@@ -74,7 +74,7 @@ test('edit, search, archive, trash, restore and permanent delete', async ({ page
   nav = await openNav(page);
   await nav.getByRole('button', { name: 'Notes', exact: true }).click();
   await page.getByTestId('note-row').filter({ hasText: 'Beta' }).click();
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
   await expect(page.getByTestId('note-row')).toHaveCount(0);
   nav = await openNav(page);
@@ -85,7 +85,7 @@ test('edit, search, archive, trash, restore and permanent delete', async ({ page
   await expect(page.getByText('This note is in Trash.')).toBeHidden();
 
   // Trash again, then delete forever (with confirmation)
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
   await page.getByTestId('note-row').filter({ hasText: 'Beta' }).click();
   await page.getByRole('button', { name: 'Delete forever' }).first().click();
@@ -106,7 +106,6 @@ test('folders, tags, filters and folder deletion keeps notes', async ({ page }) 
     await expect(page.getByRole('navigation', { name: 'Notes navigation' })).toBeHidden();
 
   await newNote(page, 'Quarterly plan', 'Goals for Q3');
-  await showNoteTools(page);
   await page.getByRole('button', { name: 'Edit tags' }).click();
   await page.getByPlaceholder('Find or create a tag…').fill('planning');
   await page.keyboard.press('Enter');
@@ -157,7 +156,7 @@ test('version history: checkpoint with Ctrl+S and restore', async ({ page }) => 
     'saved',
   );
 
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Version history' }).click();
   await page.getByRole('button', { name: /Version 1/ }).click();
   await expect(page.getByRole('dialog').locator('pre')).toHaveText('first draft');
@@ -165,7 +164,7 @@ test('version history: checkpoint with Ctrl+S and restore', async ({ page }) => 
   await expect(page.getByRole('textbox', { name: 'Note content' })).toHaveText('first draft');
 
   // The replaced text was preserved as a new version.
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Version history' }).click();
   await page.getByRole('button', { name: /Version 2/ }).click();
   await expect(page.getByRole('dialog').locator('pre')).toHaveText('second draft');
@@ -214,7 +213,7 @@ test('import TXT files and export a note as TXT', async ({ page }) => {
     { useInnerText: true },
   );
 
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export as .txt' }).click();
   const download = await downloadPromise;

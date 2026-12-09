@@ -7,18 +7,25 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
+  ArrowLeft,
   Archive,
   ArchiveRestore,
   Check,
+  ChevronDown,
+  ChevronRight,
   FileQuestion,
   CloudOff,
   Download,
   History,
+  Link as LinkIcon,
   MoreHorizontal,
+  PanelRight,
   Palette,
   Pin,
   PinOff,
@@ -30,11 +37,13 @@ import {
   Maximize,
   Minimize,
   ScanText,
+  Sparkles,
   Type,
-  SlidersHorizontal,
+  X,
+  Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { RadioGroup } from 'radix-ui';
+import { Dialog as Sheet, RadioGroup } from 'radix-ui';
 import { BrandMark } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import {
@@ -62,10 +71,11 @@ import { countCharacters, countWords, displayTitle } from '@/lib/text';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { exportNoteAsTxt } from '@/features/io/txt';
-import { AiAssistant } from './AiAssistant';
-import { ProductivityTools } from './ProductivityTools';
+import { AiAssistant, type AiSource } from './AiAssistant';
+import { ProductivityTools, productivityActions, type ProductivityTool } from './ProductivityTools';
 import { exportMarkdown, exportDocx, printNote } from '@/features/io/documents';
-import { RichEditor, type RichEditorHandle } from './RichEditor';
+import type { Editor } from '@tiptap/react';
+import { RichEditor, RichEditorToolbar, type RichEditorHandle } from './RichEditor';
 import { NOTE_COLORS, noteFont, textDocument, withFont } from '@/lib/richText';
 import { DEFAULT_FONT, getNoteFont, NOTE_FONTS } from '@/lib/fonts';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -75,6 +85,7 @@ import { emptyCompositionNote, type NoteComposition } from './noteComposition';
 import {
   qk,
   useFolders,
+  useMediaQuery,
   useNote,
   usePreferences,
   useRefreshLists,
@@ -86,6 +97,63 @@ import { ConfirmDialog } from './dialogs';
 import { VersionHistoryDialog } from './VersionHistoryDialog';
 import type { CaptureMode } from './CaptureBar';
 import './focusEditor.css';
+
+const PHONE_EDITOR = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)';
+const WIDE_EDITOR = '(min-width: 1100px)';
+const editorSheets = {
+  format: { label: 'Format', Icon: Type },
+  insert: { label: 'Insert', Icon: Plus },
+  more: { label: 'More', Icon: MoreHorizontal },
+};
+type EditorSheet = keyof typeof editorSheets;
+
+function useEditorViewport(root: RefObject<HTMLDivElement | null>, mobile: boolean) {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const editor = root.current;
+    if (!mobile || !viewport || !editor) return;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // Pin the editor to the space above the keyboard on browsers that only resize the visual viewport.
+        const atDefaultZoom = Math.abs(viewport.scale - 1) < 0.02;
+        editor.style.setProperty(
+          '--editor-viewport-height',
+          atDefaultZoom ? `${viewport.height}px` : '100dvh',
+        );
+        editor.style.setProperty(
+          '--editor-viewport-top',
+          atDefaultZoom ? `${viewport.offsetTop}px` : '0px',
+        );
+        if (!atDefaultZoom) return;
+        const active = document.activeElement;
+        const scroll = active?.closest('.noted-focus-scroll');
+        if (!scroll || !editor.contains(scroll)) return;
+        const selection = window.getSelection();
+        const caret =
+          active?.contains(selection?.focusNode ?? null) && selection?.rangeCount
+            ? selection.getRangeAt(0).getBoundingClientRect()
+            : active?.getBoundingClientRect();
+        const bounds = scroll.getBoundingClientRect();
+        if (caret && caret.bottom > bounds.bottom - 16)
+          scroll.scrollTop += caret.bottom - bounds.bottom + 16;
+        else if (caret && caret.top < bounds.top + 12)
+          scroll.scrollTop -= bounds.top + 12 - caret.top;
+      });
+    };
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    update();
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      cancelAnimationFrame(frame);
+      editor.style.removeProperty('--editor-viewport-height');
+      editor.style.removeProperty('--editor-viewport-top');
+    };
+  }, [root, mobile]);
+}
 
 interface ContainerProps {
   noteId: string;
@@ -199,17 +267,25 @@ function EditorPlaceholder({
   children: React.ReactNode;
   onBack: () => void;
 }) {
+  const mobile = useMediaQuery(PHONE_EDITOR);
   return (
-    <div className="noted-focus">
+    <div className="noted-focus" data-mobile={mobile}>
       <div className="noted-focus-header">
         <div className="noted-focus-toolbar">
+          {mobile && (
+            <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}>
+              <ArrowLeft />
+            </Button>
+          )}
           <div className="noted-focus-brand">
             <BrandMark size={27} />
             <span>Noted</span>
           </div>
-          <Button variant="outline" className="noted-focus-done" onClick={onBack}>
-            Done
-          </Button>
+          <div className="noted-focus-actions">
+            <Button className="noted-focus-done" onClick={onBack}>
+              Done
+            </Button>
+          </div>
         </div>
       </div>
       <div className="noted-focus-scroll scrollbar-thin">
@@ -353,19 +429,37 @@ function NoteEditor({
   const [fullscreen, setFullscreen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(initialCapture === 'scan');
   const [colorOpen, setColorOpen] = useState(initialCapture === 'color');
-  const [formattingOpen, setFormattingOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [productivityTool, setProductivityTool] = useState<ProductivityTool | null>(
+    initialCapture === 'voice' || initialCapture === 'attachments' || initialCapture === 'reminder'
+      ? initialCapture
+      : null,
+  );
+  const [aiSource, setAiSource] = useState<AiSource | null>(null);
+  const [aiOperation, setAiOperation] = useState('summarize');
+  const mobile = useMediaQuery(PHONE_EDITOR);
+  const wide = useMediaQuery(WIDE_EDITOR);
+  const [panelPreference, setPanelPreference] = useState<{ wide?: boolean; compact?: boolean }>({});
+  const panelOpen =
+    !mobile && !fullscreen && (wide ? (panelPreference.wide ?? true) : !!panelPreference.compact);
+  const [mobileSheet, setMobileSheet] = useState<EditorSheet | null>(null);
+  if (!mobile && mobileSheet) setMobileSheet(null);
+  const [richEditor, setRichEditor] = useState<Editor | null>(null);
+  const [sheetElement, setSheetElement] = useState<HTMLDivElement | null>(null);
+  const sheetButtons = useRef<Partial<Record<EditorSheet, HTMLButtonElement | null>>>({});
+  const lastSheet = useRef<EditorSheet | null>(null);
+  const sheetReturn = useRef<'trigger' | 'editor' | 'dialog'>('trigger');
+  const sheetClose = useRef<HTMLButtonElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
   const scanInserted = useRef(false);
-  const scanToggle = useRef<HTMLButtonElement>(null);
-  const colorToggle = useRef<HTMLButtonElement>(null);
+  const toolTrigger = useRef<HTMLButtonElement | null>(null);
   const toolsToggle = useRef<HTMLButtonElement>(null);
   const moreToggle = useRef<HTMLButtonElement>(null);
   const enteringFocus = useRef(false);
   const editorRoot = useRef<HTMLDivElement>(null);
   const [initialAction] = useState(initialCapture);
+  useEditorViewport(editorRoot, mobile);
 
   // One saver per mounted note. Created once; re-activated on StrictMode remount.
   const [saver] = useState(
@@ -462,10 +556,18 @@ function NoteEditor({
       el.style.height = `${el.scrollHeight}px`;
     };
     fit();
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === el.clientWidth) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
     document.fonts?.addEventListener?.('loadingdone', fit);
     window.addEventListener('resize', fit);
     void document.fonts?.ready.then(fit);
     return () => {
+      observer.disconnect();
       document.fonts?.removeEventListener?.('loadingdone', fit);
       window.removeEventListener('resize', fit);
     };
@@ -474,7 +576,7 @@ function NoteEditor({
   // Capture dialogs handle their own focus. Open editable notes with the cursor ready.
   useEffect(() => {
     if (initialAction) return;
-    if (!initial.deletedAt && initial.permission !== 'read') bodyRef.current?.focus();
+    if (!mobile && !initial.deletedAt && initial.permission !== 'read') bodyRef.current?.focus();
     else editorRoot.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -632,10 +734,346 @@ function NoteEditor({
 
   const fontSize = prefs.fontSize;
   const edited = state.lastSavedAt ?? meta.updatedAt;
+  const setPanelOpen = (open: boolean) =>
+    setPanelPreference((preference) => ({ ...preference, [wide ? 'wide' : 'compact']: open }));
+  const closeSheet = (focus: typeof sheetReturn.current = 'trigger') => {
+    sheetReturn.current = focus;
+    setMobileSheet(null);
+  };
+  const restoreFocus = (event: Event, trigger: HTMLButtonElement | null = toolTrigger.current) => {
+    event.preventDefault();
+    const dock = lastSheet.current && sheetButtons.current[lastSheet.current];
+    for (const target of [trigger, mobile ? dock : toolsToggle.current, titleRef.current]) {
+      if (target && !target.matches(':disabled') && target.getClientRects().length > 0) {
+        target.focus({ preventScroll: true });
+        break;
+      }
+    }
+  };
+  const openTool = (trigger: HTMLButtonElement) => {
+    toolTrigger.current = trigger;
+    if (mobile) closeSheet('dialog');
+  };
+  const finishFormatting = () => {
+    // Return to the selected text in the same interaction that applied the command.
+    flushSync(() => closeSheet('editor'));
+    bodyRef.current?.focus();
+  };
   const leaveImmersion = () => {
     setFullscreen(false);
-    requestAnimationFrame(() => moreToggle.current?.focus());
+    requestAnimationFrame(() => (mobile ? sheetButtons.current.more : moreToggle.current)?.focus());
   };
+
+  const productivityButton = (key: ProductivityTool) => {
+    if (meta.permission && key !== 'links') return null;
+    const { label, Icon } = productivityActions[key];
+    return (
+      <Button
+        key={key}
+        variant="ghost"
+        className="noted-tools-action"
+        disabled={readOnly || leaving}
+        aria-haspopup="dialog"
+        title={key === 'sharing' && repo.kind === 'local' ? 'Log in to share notes' : undefined}
+        onClick={(event) => {
+          openTool(event.currentTarget);
+          setProductivityTool(key);
+        }}
+      >
+        <Icon /> {label}
+      </Button>
+    );
+  };
+  const insertTools = (
+    <>
+      {productivityButton('attachments')}
+      {!readOnly && (
+        <Button
+          variant="ghost"
+          className="noted-tools-action"
+          aria-label="Scan text with camera"
+          aria-haspopup="dialog"
+          disabled={leaving}
+          onClick={(event) => {
+            openTool(event.currentTarget);
+            scanInserted.current = false;
+            setScannerOpen(true);
+          }}
+        >
+          <ScanText /> Scan text
+        </Button>
+      )}
+      {productivityButton('voice')}
+      {mobile && (
+        <Button
+          variant="ghost"
+          className="noted-tools-action"
+          disabled={readOnly || leaving}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            bodyRef.current?.openLink(event.currentTarget);
+            closeSheet('dialog');
+          }}
+        >
+          <LinkIcon /> Hyperlink
+        </Button>
+      )}
+      {productivityButton('links')}
+    </>
+  );
+  const noteOptions = (
+    <>
+      {productivityButton('reminder')}
+      {productivityButton('sharing')}
+      {!meta.permission && (
+        <>
+          <Button
+            variant="ghost"
+            className="noted-tools-action"
+            aria-label={meta.isFavorite ? 'Remove favorite' : 'Favorite note'}
+            aria-pressed={!!meta.isFavorite}
+            disabled={metaReadOnly || leaving}
+            onClick={() => runMeta({ isFavorite: !meta.isFavorite })}
+          >
+            <Star className={meta.isFavorite ? 'fill-current text-primary' : ''} /> Favorite
+          </Button>
+          <Button
+            variant="ghost"
+            className={cn('noted-tools-action', meta.isPinned && 'text-primary')}
+            aria-pressed={meta.isPinned}
+            aria-label={meta.isPinned ? 'Unpin note' : 'Pin note'}
+            disabled={metaReadOnly || leaving}
+            onClick={() => runMeta({ isPinned: !meta.isPinned })}
+          >
+            {meta.isPinned ? <PinOff /> : <Pin />} Pin
+          </Button>
+          <Button
+            variant="ghost"
+            className="noted-tools-action"
+            aria-haspopup="dialog"
+            disabled={metaReadOnly || leaving}
+            onClick={(event) => {
+              openTool(event.currentTarget);
+              setColorOpen(true);
+            }}
+          >
+            <Palette /> Note color
+          </Button>
+        </>
+      )}
+    </>
+  );
+  const aiAction = (
+    <Button
+      variant="ghost"
+      className="noted-tools-action"
+      disabled={readOnly || leaving}
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        const editor = bodyRef.current?.getEditor();
+        if (!editor) return;
+        const { from, to, empty } = editor.state.selection;
+        openTool(event.currentTarget);
+        setAiSource({
+          range: empty ? null : { from, to },
+          text: empty ? editor.getText() : editor.state.doc.textBetween(from, to, '\n'),
+          snapshot: JSON.stringify(editor.getJSON()),
+        });
+      }}
+    >
+      <Sparkles /> AI Assistant
+    </Button>
+  );
+
+  const formatting = richEditor && !readOnly && !leaving && (
+    <RichEditorToolbar
+      editor={richEditor}
+      mobile={mobile}
+      menuContainer={sheetElement}
+      fontControl={
+        <FontPicker
+          value={font ?? DEFAULT_FONT}
+          container={sheetElement}
+          onChange={(next) => {
+            changeFont(next);
+            if (mobile) finishFormatting();
+          }}
+        />
+      }
+      onFormat={finishFormatting}
+      onLink={(trigger) => bodyRef.current?.openLink(trigger)}
+    />
+  );
+
+  const moreActions = (
+    <DropdownMenu modal={!mobile}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={moreToggle}
+          variant="ghost"
+          size={mobile ? 'default' : 'icon'}
+          className={mobile ? 'noted-tools-action' : undefined}
+          aria-label="More note actions"
+        >
+          <MoreHorizontal />
+          {mobile && 'More note actions'}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        container={sheetElement}
+        className="w-56"
+        onCloseAutoFocus={(event) => {
+          if (!enteringFocus.current) return;
+          event.preventDefault();
+          enteringFocus.current = false;
+          bodyRef.current?.focus();
+        }}
+      >
+        <DropdownMenuItem
+          onSelect={() => {
+            if (mobile) closeSheet('editor');
+            else enteringFocus.current = true;
+            setFullscreen(true);
+          }}
+        >
+          <Maximize /> Focus writing
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            setDetailsOpen((open) => !open);
+            if (mobile) closeSheet();
+          }}
+        >
+          {detailsOpen ? 'Hide note details' : 'Show note details'}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {!trashed && !readOnly && !saver.isNew && (
+          <DropdownMenuItem
+            onSelect={() => {
+              if (mobile) closeSheet();
+              void saveNow();
+            }}
+          >
+            <Save /> Save checkpoint <DropdownMenuShortcut>{modKey}+S</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+        {!trashed && !saver.isNew && (
+          <DropdownMenuItem
+            disabled={readOnly}
+            onSelect={async () => {
+              if (mobile) closeSheet();
+              try {
+                const n = await repo.createNote({
+                  title: `${title || 'Untitled'} (copy)`.slice(0, LIMITS.titleMax),
+                  content,
+                  folderId: meta.permission ? null : meta.folderId,
+                  tagIds: meta.permission ? [] : meta.tagIds,
+                  color: meta.color,
+                  isFavorite: meta.isFavorite,
+                });
+                refreshLists();
+                toast.success(`Duplicated as ${n.title}`);
+              } catch (e) {
+                toast.error(errorMessage(e));
+              }
+            }}
+          >
+            <Copy /> Duplicate note
+          </DropdownMenuItem>
+        )}
+        {!trashed && !meta.permission && !saver.isNew && (
+          <DropdownMenuItem
+            onSelect={() => {
+              if (moreToggle.current) openTool(moreToggle.current);
+              setHistoryOpen(true);
+            }}
+          >
+            <History /> Version history
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem
+          onSelect={() => {
+            if (mobile) closeSheet();
+            exportNoteAsTxt({ title, content });
+          }}
+        >
+          <Download /> Export as .txt
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            if (mobile) closeSheet();
+            exportMarkdown({ title, content });
+          }}
+        >
+          <Download /> Export as Markdown
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            if (mobile) closeSheet();
+            void exportDocx({ title, content }).catch((e) => toast.error(errorMessage(e)));
+          }}
+        >
+          <Download /> Export as DOCX
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            if (mobile) closeSheet();
+            void printNote({ title, content }).catch((e) => toast.error(errorMessage(e)));
+          }}
+        >
+          <Download /> Print / Save as PDF
+        </DropdownMenuItem>
+        {!saver.isNew && <DropdownMenuSeparator />}
+        {trashed && (
+          <>
+            <DropdownMenuItem
+              onSelect={() => {
+                if (mobile) closeSheet();
+                void restoreFromTrash();
+              }}
+            >
+              <RotateCcw /> Restore
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => {
+                if (moreToggle.current) openTool(moreToggle.current);
+                setConfirmDelete(true);
+              }}
+            >
+              <Trash2 /> Delete forever
+            </DropdownMenuItem>
+          </>
+        )}
+        {!trashed && !saver.isNew && (
+          <>
+            <DropdownMenuItem
+              disabled={metaReadOnly}
+              onSelect={() => {
+                if (mobile) closeSheet();
+                void runMeta(
+                  { isArchived: !meta.isArchived },
+                  meta.isArchived ? 'Note unarchived' : 'Note archived',
+                );
+              }}
+            >
+              {meta.isArchived ? <ArchiveRestore /> : <Archive />}
+              {meta.isArchived ? 'Unarchive' : 'Archive'}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={metaReadOnly}
+              onSelect={() => void moveToTrash()}
+            >
+              <Trash2 /> Move to Trash
+              <DropdownMenuShortcut />
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
     <div
@@ -643,6 +1081,7 @@ function NoteEditor({
       tabIndex={-1}
       className="noted-focus"
       data-immersive={fullscreen}
+      data-mobile={mobile}
       onKeyDownCapture={(event) => {
         if (
           fullscreen &&
@@ -657,14 +1096,40 @@ function NoteEditor({
       }}
       data-note-color={meta.color && meta.color !== 'default' ? meta.color : undefined}
     >
-      <div className="noted-focus-header">
+      <header className="noted-focus-header">
         <div className="noted-focus-toolbar">
+          {mobile && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="noted-focus-back"
+              aria-label="Back"
+              disabled={leaving}
+              onClick={() => void finishWriting()}
+            >
+              <ArrowLeft />
+            </Button>
+          )}
           <div className="noted-focus-brand">
             <BrandMark size={27} />
             <span>Noted</span>
           </div>
+          {!mobile && !fullscreen && (
+            <nav className="noted-focus-breadcrumb" aria-label="Breadcrumb">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={leaving}
+                onClick={() => void finishWriting()}
+              >
+                Notes
+              </Button>
+              <ChevronRight aria-hidden="true" />
+              <span aria-current="page">{displayTitle(title)}</span>
+            </nav>
+          )}
           <div className="noted-focus-actions" aria-label="Writing controls" role="group">
-            {fullscreen && (
+            {fullscreen ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -672,462 +1137,268 @@ function NoteEditor({
                 aria-label="Exit focus writing"
               >
                 <Minimize />
-                <span>Exit focus writing</span>
+                {!mobile && <span>Exit focus writing</span>}
               </Button>
-            )}
-            {!fullscreen && !readOnly && (
-              <Button
-                variant={formattingOpen ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-expanded={formattingOpen}
-                aria-controls="noted-text-formatting"
-                aria-label="Format text"
-                title="Format text"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setFormattingOpen((open) => !open)}
-              >
-                <Type />
-                <span>Format</span>
-              </Button>
-            )}
-            {!fullscreen && !trashed && (
-              <Button
-                ref={toolsToggle}
-                variant={toolsOpen ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-expanded={toolsOpen}
-                aria-controls="noted-note-tools"
-                aria-label="Note tools"
-                title="Note tools"
-                onClick={() => setToolsOpen((open) => !open)}
-              >
-                <SlidersHorizontal />
-                <span>Tools</span>
-              </Button>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  ref={moreToggle}
-                  variant="ghost"
-                  size="icon"
-                  className={fullscreen ? 'hidden' : undefined}
-                  aria-label="More note actions"
-                >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="w-56"
-                onCloseAutoFocus={(event) => {
-                  if (!enteringFocus.current) return;
-                  event.preventDefault();
-                  enteringFocus.current = false;
-                  bodyRef.current?.focus();
-                }}
-              >
-                <DropdownMenuItem
-                  onSelect={() => {
-                    enteringFocus.current = true;
-                    setFullscreen(true);
-                  }}
-                >
-                  <Maximize /> Focus writing
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setDetailsOpen((open) => !open)}>
-                  {detailsOpen ? 'Hide note details' : 'Show note details'}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {!trashed && !readOnly && !saver.isNew && (
-                  <DropdownMenuItem onSelect={() => void saveNow()}>
-                    <Save /> Save checkpoint <DropdownMenuShortcut>{modKey}+S</DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                )}
-                {!trashed && !saver.isNew && (
-                  <DropdownMenuItem
-                    disabled={readOnly}
-                    onSelect={async () => {
-                      try {
-                        const n = await repo.createNote({
-                          title: `${title || 'Untitled'} (copy)`.slice(0, LIMITS.titleMax),
-                          content,
-                          folderId: meta.permission ? null : meta.folderId,
-                          tagIds: meta.permission ? [] : meta.tagIds,
-                          color: meta.color,
-                          isFavorite: meta.isFavorite,
-                        });
-                        refreshLists();
-                        toast.success(`Duplicated as ${n.title}`);
-                      } catch (e) {
-                        toast.error(errorMessage(e));
-                      }
-                    }}
-                  >
-                    <Copy /> Duplicate note
-                  </DropdownMenuItem>
-                )}
-                {!trashed && !meta.permission && !saver.isNew && (
-                  <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
-                    <History /> Version history
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={() => exportNoteAsTxt({ title, content })}>
-                  <Download /> Export as .txt
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => exportMarkdown({ title, content })}>
-                  <Download /> Export as Markdown
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    void exportDocx({ title, content }).catch((e) => toast.error(errorMessage(e)));
-                  }}
-                >
-                  <Download /> Export as DOCX
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    void printNote({ title, content }).catch((e) => toast.error(errorMessage(e)));
-                  }}
-                >
-                  <Download /> Print / Save as PDF
-                </DropdownMenuItem>
-                {!saver.isNew && <DropdownMenuSeparator />}
-                {trashed && (
-                  <>
-                    <DropdownMenuItem onSelect={() => void restoreFromTrash()}>
-                      <RotateCcw /> Restore
-                    </DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
-                      <Trash2 /> Delete forever
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {!trashed && !saver.isNew && (
-                  <>
-                    <DropdownMenuItem
-                      disabled={metaReadOnly}
-                      onSelect={() =>
-                        runMeta(
-                          { isArchived: !meta.isArchived },
-                          meta.isArchived ? 'Note unarchived' : 'Note archived',
-                        )
-                      }
+            ) : (
+              !mobile && (
+                <>
+                  {!trashed && (
+                    <Button
+                      ref={toolsToggle}
+                      variant={panelOpen ? 'secondary' : 'ghost'}
+                      size="sm"
+                      aria-expanded={panelOpen}
+                      aria-controls="noted-note-tools"
+                      title={panelOpen ? 'Hide note tools' : 'Show note tools'}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setPanelOpen(!panelOpen)}
                     >
-                      {meta.isArchived ? <ArchiveRestore /> : <Archive />}
-                      {meta.isArchived ? 'Unarchive' : 'Archive'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      disabled={metaReadOnly}
-                      onSelect={() => void moveToTrash()}
-                    >
-                      <Trash2 /> Move to Trash
-                      <DropdownMenuShortcut />
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                      <PanelRight />
+                      Tools
+                    </Button>
+                  )}
+                  {moreActions}
+                </>
+              )
+            )}
             <Button
-              variant="outline"
               className="noted-focus-done"
               disabled={leaving}
               aria-busy={leaving}
               onClick={() => void finishWriting()}
             >
-              <Check aria-hidden="true" /> Done
+              {!mobile && <Check aria-hidden="true" />} Done
             </Button>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Banners */}
-      {conflict !== undefined && (
-        <div className="border-b bg-warning/10 px-4 py-3 text-sm" role="alert">
-          <p className="font-medium">This note was changed in another tab or device.</p>
-          <p className="mt-0.5 text-muted-foreground">
-            Choose which version to keep. Your edits are safely stored on this device until you
-            decide.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={!conflict}
-              onClick={() => {
-                saver.keepMine(conflict);
-                setConflict(undefined);
-              }}
-            >
-              Keep my version
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  const copy = await repo.createNote({
-                    title: `${title || 'Untitled'} (conflict copy)`.slice(0, LIMITS.titleMax),
-                    content,
-                  });
-                  toast.success(`Saved your edits as ${copy.title}`);
-                  const latest = await repo.getNote(initial.id);
-                  if (latest) {
-                    await saver.discardMine(latest);
-                    qc.setQueryData(qk.note(repo.scope, latest.id), latest);
-                    onReload();
-                  } else onClosed();
-                  refreshLists();
-                } catch (e) {
-                  toast.error(errorMessage(e));
-                }
-              }}
-            >
-              Keep both as separate notes
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => exportNoteAsTxt({ title, content })}>
-              Download my edits
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                const latest = conflict ?? (await repo.getNote(initial.id));
-                if (!latest) {
-                  onClosed();
-                  return;
-                }
-                await saver.discardMine(latest);
-                qc.setQueryData(qk.note(repo.scope, latest.id), latest);
-                onReload();
-              }}
-            >
-              Use the other version
-            </Button>
-          </div>
-        </div>
-      )}
-      {trashed && (
-        <div className="flex flex-wrap items-center gap-2 border-b bg-destructive/8 px-4 py-2.5 text-sm">
-          <Trash2 className="size-4 text-destructive" aria-hidden="true" />
-          <span className="flex-1">This note is in Trash.</span>
-          <Button size="sm" variant="outline" onClick={() => void restoreFromTrash()}>
-            <RotateCcw /> Restore
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-destructive"
-            onClick={() => setConfirmDelete(true)}
-          >
-            Delete forever
-          </Button>
-        </div>
-      )}
-      {!trashed && meta.isArchived && (
-        <div className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-sm">
-          <Archive className="size-4 text-muted-foreground" aria-hidden="true" />
-          <span className="flex-1 text-muted-foreground">
-            Archived — hidden from your main notes.
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => runMeta({ isArchived: false }, 'Note unarchived')}
-          >
-            Unarchive
-          </Button>
-        </div>
-      )}
-
-      {meta.permission && (
-        <p className="border-b px-4 py-2 text-xs text-muted-foreground">
-          Shared note ·{' '}
-          {meta.permission === 'read'
-            ? 'Read only'
-            : 'You can edit text. Concurrent changes are checked on save.'}
-        </p>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col">
-        {!trashed && (
+      <div className="noted-focus-layout">
+        <div className="noted-focus-main">
+          {!mobile && !fullscreen && !readOnly && (
+            <div className="noted-focus-formatbar">{formatting}</div>
+          )}
           <div
-            id="noted-note-tools"
-            hidden={!toolsOpen || fullscreen}
-            className="noted-focus-tools"
-            aria-label="Note tools"
-            role="group"
+            className="noted-focus-scroll scrollbar-thin"
+            onClick={(event) => event.target === event.currentTarget && bodyRef.current?.focus()}
           >
-            {!readOnly && (
-              <Button
-                ref={scanToggle}
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => {
-                  scanInserted.current = false;
-                  setScannerOpen(true);
-                }}
-                aria-label="Scan text with camera"
-                aria-haspopup="dialog"
-              >
-                <ScanText />
-                <span>Scan text</span>
-              </Button>
+            {/* Banners */}
+            {conflict !== undefined && (
+              <div className="border-b bg-warning/10 px-4 py-3 text-sm" role="alert">
+                <p className="font-medium">This note was changed in another tab or device.</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  Choose which version to keep. Your edits are safely stored on this device until
+                  you decide.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    disabled={!conflict}
+                    onClick={() => {
+                      saver.keepMine(conflict);
+                      setConflict(undefined);
+                    }}
+                  >
+                    Keep my version
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        const copy = await repo.createNote({
+                          title: `${title || 'Untitled'} (conflict copy)`.slice(0, LIMITS.titleMax),
+                          content,
+                        });
+                        toast.success(`Saved your edits as ${copy.title}`);
+                        const latest = await repo.getNote(initial.id);
+                        if (latest) {
+                          await saver.discardMine(latest);
+                          qc.setQueryData(qk.note(repo.scope, latest.id), latest);
+                          onReload();
+                        } else onClosed();
+                        refreshLists();
+                      } catch (e) {
+                        toast.error(errorMessage(e));
+                      }
+                    }}
+                  >
+                    Keep both as separate notes
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => exportNoteAsTxt({ title, content })}
+                  >
+                    Download my edits
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const latest = conflict ?? (await repo.getNote(initial.id));
+                      if (!latest) {
+                        onClosed();
+                        return;
+                      }
+                      await saver.discardMine(latest);
+                      qc.setQueryData(qk.note(repo.scope, latest.id), latest);
+                      onReload();
+                    }}
+                  >
+                    Use the other version
+                  </Button>
+                </div>
+              </div>
             )}
-            <ProductivityTools
-              note={meta}
-              disabled={readOnly}
-              bodyRef={bodyRef}
-              update={runMeta}
-              ensureCreated={ensureCreated}
-              initialTool={
-                initialAction === 'voice' ||
-                initialAction === 'attachments' ||
-                initialAction === 'reminder'
-                  ? initialAction
-                  : null
-              }
-              returnFocus={() => {
-                if (toolsOpen) toolsToggle.current?.focus();
-                else titleRef.current?.focus();
-              }}
-            />
-            <AiAssistant
-              bodyRef={bodyRef}
-              disabled={readOnly}
-              onTitle={(value) => {
-                setTitle(value);
-                saver.edit({ title: value });
-              }}
-            />
-            <FontPicker value={font ?? DEFAULT_FONT} disabled={readOnly} onChange={changeFont} />
-            {!meta.permission && (
-              <div
-                className="flex w-full flex-wrap items-center gap-1 border-t pt-1"
-                role="group"
-                aria-label="Organize note"
-              >
-                <FolderPicker
-                  folders={folders.data ?? []}
-                  value={meta.folderId}
-                  disabled={metaReadOnly}
-                  onChange={(folderId) =>
-                    runMeta({ folderId }, folderId ? 'Moved to folder' : 'Removed from folder')
-                  }
-                />
-                <TagPicker
-                  tags={tags.data ?? []}
-                  value={meta.tagIds}
-                  disabled={metaReadOnly}
-                  onChange={setTags}
-                  onCreate={(name) => tagMutations.create.mutateAsync(name)}
-                />
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  aria-label={meta.isFavorite ? 'Remove favorite' : 'Favorite note'}
-                  aria-pressed={!!meta.isFavorite}
-                  disabled={metaReadOnly}
-                  onClick={() => runMeta({ isFavorite: !meta.isFavorite })}
-                >
-                  <Star className={meta.isFavorite ? 'fill-current text-primary' : ''} />
-                  Favorite
+            {trashed && (
+              <div className="flex flex-wrap items-center gap-2 border-b bg-destructive/8 px-4 py-2.5 text-sm">
+                <Trash2 className="size-4 text-destructive" aria-hidden="true" />
+                <span className="flex-1">This note is in Trash.</span>
+                <Button size="sm" variant="outline" onClick={() => void restoreFromTrash()}>
+                  <RotateCcw /> Restore
                 </Button>
                 <Button
+                  size="sm"
                   variant="ghost"
-                  size="xs"
-                  aria-pressed={meta.isPinned}
-                  aria-label={meta.isPinned ? 'Unpin note' : 'Pin note'}
-                  disabled={metaReadOnly}
-                  onClick={() => runMeta({ isPinned: !meta.isPinned })}
-                  className={cn(meta.isPinned && 'text-primary')}
+                  className="text-destructive"
+                  onClick={(event) => {
+                    openTool(event.currentTarget);
+                    setConfirmDelete(true);
+                  }}
                 >
-                  {meta.isPinned ? <PinOff /> : <Pin />}
-                  {meta.isPinned ? 'Unpin' : 'Pin'}
-                </Button>
-                <Button
-                  ref={colorToggle}
-                  variant="ghost"
-                  size="xs"
-                  aria-label="Note color"
-                  aria-haspopup="dialog"
-                  disabled={metaReadOnly}
-                  onClick={() => setColorOpen(true)}
-                >
-                  <Palette />
-                  Color
+                  Delete forever
                 </Button>
               </div>
             )}
-          </div>
-        )}
-        {/* Writing area */}
-        <div
-          className="noted-focus-scroll scrollbar-thin"
-          onClick={(e) => e.target === e.currentTarget && bodyRef.current?.focus()}
-        >
-          <div className="noted-focus-sheet">
-            <textarea
-              ref={titleRef}
-              value={title}
-              rows={1}
-              maxLength={LIMITS.titleMax}
-              readOnly={readOnly || leaving}
-              placeholder={readOnly ? 'Untitled note' : 'Title (optional)'}
-              aria-label="Note title"
-              onChange={(e) => {
-                const v = e.target.value.replace(/\n/g, ' ');
-                setTitle(v);
-                saver.edit({ title: v });
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  bodyRef.current?.focus();
+            {!trashed && meta.isArchived && (
+              <div className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-sm">
+                <Archive className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="flex-1 text-muted-foreground">
+                  Archived — hidden from your main notes.
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => runMeta({ isArchived: false }, 'Note unarchived')}
+                >
+                  Unarchive
+                </Button>
+              </div>
+            )}
+
+            {meta.permission && (
+              <p className="border-b px-4 py-2 text-xs text-muted-foreground">
+                Shared note ·{' '}
+                {meta.permission === 'read'
+                  ? 'Read only'
+                  : 'You can edit text. Concurrent changes are checked on save.'}
+              </p>
+            )}
+            <div className="noted-focus-sheet">
+              <textarea
+                ref={titleRef}
+                value={title}
+                rows={1}
+                maxLength={LIMITS.titleMax}
+                readOnly={readOnly || leaving}
+                placeholder="Untitled note"
+                aria-label="Note title"
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\n/g, ' ');
+                  setTitle(v);
+                  saver.edit({ title: v });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    bodyRef.current?.focus();
+                  }
+                }}
+                style={{ fontFamily: writing.family, ['--font-scale' as string]: writing.scale }}
+                className="noted-focus-title"
+              />
+              {!trashed && !meta.permission && (
+                <div className="noted-focus-metadata" role="group" aria-label="Organize note">
+                  <FolderPicker
+                    folders={folders.data ?? []}
+                    value={meta.folderId}
+                    disabled={metaReadOnly || leaving}
+                    onChange={(folderId) =>
+                      runMeta({ folderId }, folderId ? 'Moved to folder' : 'Removed from folder')
+                    }
+                  />
+                  <TagPicker
+                    tags={tags.data ?? []}
+                    value={meta.tagIds}
+                    disabled={metaReadOnly || leaving}
+                    onChange={setTags}
+                    onCreate={(name) => tagMutations.create.mutateAsync(name)}
+                  />
+                </div>
+              )}
+              <RichEditor
+                ref={bodyRef}
+                initialContent={content}
+                readOnly={readOnly || leaving}
+                onReady={setRichEditor}
+                onLinkClose={restoreFocus}
+                fontSize={fontSize}
+                font={font}
+                autoFocus={
+                  !mobile && !readOnly && (initialAction === 'checklist' || !initialAction)
                 }
-              }}
-              style={{ fontFamily: writing.family, ['--font-scale' as string]: writing.scale }}
-              className="noted-focus-title"
-            />
-            <RichEditor
-              ref={bodyRef}
-              initialContent={content}
-              readOnly={readOnly || leaving}
-              showFormatting={formattingOpen && !fullscreen && !readOnly}
-              fontSize={fontSize}
-              font={font}
-              autoFocus={!readOnly && (initialAction === 'checklist' || !initialAction)}
-              onChange={(value) => {
-                setContent(value);
-                saver.edit({ content: value });
-              }}
-              onBlur={() => {
-                if (saver.hasUnsavedChanges() && prefs.autosaveEnabled) void saver.flush();
-              }}
-            />
-            <ScannerDialog
-              open={scannerOpen}
-              onOpenChange={setScannerOpen}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                if (scanInserted.current) bodyRef.current?.focus();
-                else if (toolsOpen) scanToggle.current?.focus();
-                else titleRef.current?.focus();
-              }}
-              onInsert={(text) => {
-                const editor = bodyRef.current?.getEditor();
-                if (!editor || editor.isDestroyed) throw new Error('The note is not ready yet.');
-                editor
-                  .chain()
-                  .focus()
-                  .insertContent(textDocument(text).content ?? [])
-                  .run();
-                scanInserted.current = true;
-                toast.success('Scanned text added to your note');
-              }}
-            />
+                onChange={(value) => {
+                  setContent(value);
+                  saver.edit({ content: value });
+                }}
+                onBlur={() => {
+                  if (saver.hasUnsavedChanges() && prefs.autosaveEnabled) void saver.flush();
+                }}
+              />
+            </div>
           </div>
         </div>
+        {!mobile && !trashed && (
+          <aside
+            id="noted-note-tools"
+            className="noted-focus-panel scrollbar-thin"
+            aria-labelledby="noted-tools-heading"
+            hidden={!panelOpen}
+          >
+            <div className="noted-tools-heading">
+              <h2 id="noted-tools-heading">Tools</h2>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close tools"
+                title="Close tools"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (
+                    editorRoot.current
+                      ?.querySelector('#noted-note-tools')
+                      ?.contains(document.activeElement)
+                  ) {
+                    toolsToggle.current?.focus();
+                  }
+                  setPanelOpen(false);
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+            <section className="noted-tools-section" aria-labelledby="noted-insert-heading">
+              <h3 id="noted-insert-heading">Insert</h3>
+              {insertTools}
+            </section>
+            <section className="noted-tools-section" aria-labelledby="noted-options-heading">
+              <h3 id="noted-options-heading">Note options</h3>
+              {noteOptions}
+            </section>
+            <div className="noted-tools-section">{aiAction}</div>
+          </aside>
+        )}
       </div>
 
       <div className="noted-focus-footer">
@@ -1157,16 +1428,128 @@ function NoteEditor({
         </div>
       </div>
 
-      <Dialog open={colorOpen && !metaReadOnly} onOpenChange={setColorOpen}>
-        <DialogContent
-          className="sm:max-w-xs"
-          onCloseAutoFocus={(event) => {
+      {mobile && !fullscreen && (
+        <>
+          <div className="noted-focus-dock" role="group" aria-label="Note actions">
+            {(Object.keys(editorSheets) as EditorSheet[]).map((key) => {
+              const { label, Icon } = editorSheets[key];
+              return (
+                <Button
+                  key={key}
+                  ref={(element) => {
+                    sheetButtons.current[key] = element;
+                  }}
+                  variant={mobileSheet === key ? 'secondary' : 'ghost'}
+                  disabled={leaving || (key !== 'more' && readOnly)}
+                  aria-haspopup="dialog"
+                  aria-expanded={mobileSheet === key}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    lastSheet.current = key;
+                    sheetReturn.current = 'trigger';
+                    setMobileSheet(key);
+                  }}
+                >
+                  <Icon /> {label}
+                </Button>
+              );
+            })}
+          </div>
+          <Sheet.Root open={mobileSheet !== null} onOpenChange={(open) => !open && closeSheet()}>
+            <Sheet.Overlay className="noted-sheet-overlay" />
+            <Sheet.Content
+              ref={setSheetElement}
+              className="noted-mobile-sheet"
+              aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                sheetClose.current?.focus({ preventScroll: true });
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (sheetReturn.current === 'editor') bodyRef.current?.focus();
+                else if (sheetReturn.current === 'trigger') restoreFocus(event, null);
+              }}
+            >
+              <div className="noted-mobile-sheet-heading">
+                <Sheet.Title>{mobileSheet && editorSheets[mobileSheet].label}</Sheet.Title>
+                <Sheet.Close asChild>
+                  <Button ref={sheetClose} variant="ghost" size="icon" aria-label="Close sheet">
+                    <X />
+                  </Button>
+                </Sheet.Close>
+              </div>
+              <div className="noted-mobile-sheet-body scrollbar-thin">
+                {mobileSheet === 'format' && formatting}
+                {mobileSheet === 'insert' && (
+                  <div className="noted-mobile-tool-grid">{insertTools}</div>
+                )}
+                {mobileSheet === 'more' && (
+                  <>
+                    {!trashed && (
+                      <>
+                        <section
+                          className="noted-tools-section"
+                          aria-labelledby="noted-mobile-options-heading"
+                        >
+                          <h3 id="noted-mobile-options-heading">Note options</h3>
+                          <div className="noted-mobile-tool-grid">{noteOptions}</div>
+                        </section>
+                        <div className="noted-mobile-tool-grid noted-tools-section">{aiAction}</div>
+                      </>
+                    )}
+                    <div className="noted-tools-section">{moreActions}</div>
+                  </>
+                )}
+              </div>
+            </Sheet.Content>
+          </Sheet.Root>
+        </>
+      )}
+      <ScannerDialog
+        open={scannerOpen}
+        onOpenChange={setScannerOpen}
+        onCloseAutoFocus={(event) => {
+          if (scanInserted.current) {
             event.preventDefault();
-            if (toolsOpen && !metaReadOnly) colorToggle.current?.focus();
-            else if (toolsOpen) toolsToggle.current?.focus();
-            else titleRef.current?.focus();
+            bodyRef.current?.focus();
+          } else restoreFocus(event);
+        }}
+        onInsert={(text) => {
+          const editor = bodyRef.current?.getEditor();
+          if (!editor || editor.isDestroyed) throw new Error('The note is not ready yet.');
+          editor.commands.insertContent(textDocument(text).content ?? []);
+          scanInserted.current = true;
+          toast.success('Scanned text added to your note');
+        }}
+      />
+      {!trashed && (
+        <ProductivityTools
+          note={meta}
+          bodyRef={bodyRef}
+          update={runMeta}
+          ensureCreated={ensureCreated}
+          tool={productivityTool}
+          setTool={setProductivityTool}
+          returnFocus={restoreFocus}
+        />
+      )}
+      {aiSource && (
+        <AiAssistant
+          bodyRef={bodyRef}
+          source={aiSource}
+          action={aiOperation}
+          onActionChange={setAiOperation}
+          onClose={() => setAiSource(null)}
+          onTitle={(value) => {
+            setTitle(value);
+            saver.edit({ title: value });
           }}
-        >
+          returnFocus={restoreFocus}
+        />
+      )}
+      <Dialog open={colorOpen && !metaReadOnly} onOpenChange={setColorOpen}>
+        <DialogContent className="sm:max-w-xs" onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
             <DialogTitle>Note color</DialogTitle>
             <DialogDescription>Choose a color for this note.</DialogDescription>
@@ -1181,6 +1564,7 @@ function NoteEditor({
       <VersionHistoryDialog
         open={historyOpen}
         onOpenChange={setHistoryOpen}
+        onCloseAutoFocus={restoreFocus}
         noteId={initial.id}
         current={{ title, content }}
         beforeRestore={async () => {
@@ -1197,6 +1581,7 @@ function NoteEditor({
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
+        onCloseAutoFocus={restoreFocus}
         title="Delete this note forever?"
         description={
           <>
@@ -1276,11 +1661,11 @@ function NoteColorPicker({
 /** Writing-font chooser: each option is previewed in its own typeface. */
 function FontPicker({
   value,
-  disabled,
+  container,
   onChange,
 }: {
   value: string;
-  disabled: boolean;
+  container: HTMLElement | null;
   onChange(font: string): void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1289,21 +1674,23 @@ function FontPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          size="xs"
+          size="sm"
           variant="ghost"
-          disabled={disabled}
+          className="noted-format-select"
           aria-label="Font"
           title={`Font: ${current.label}`}
         >
           <Type />
-          <span>Font</span>
+          <span>{current.label}</span>
+          <ChevronDown className="size-3.5 opacity-60" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        container={container}
         side="bottom"
         align="start"
         sideOffset={10}
-        className="max-h-[min(70dvh,var(--radix-popover-content-available-height))] w-72 overflow-auto p-2"
+        className="max-h-[min(70dvh,var(--radix-popover-content-available-height))] w-72 max-w-(--radix-popover-content-available-width) overflow-auto p-2"
       >
         <p className="px-2 pt-1 pb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Writing font

@@ -1,4 +1,11 @@
-import { closeEditor, expandNavigationSection, openNewEditor, showNoteTools } from './noteTools';
+import {
+  closeEditor,
+  expandNavigationSection,
+  openNewEditor,
+  showFormatting,
+  showMoreActions,
+  showNoteTools,
+} from './noteTools';
 import { test, expect, type Page } from '@playwright/test';
 const mobile = (page: Page) => (page.viewportSize()?.width ?? 1000) < 768;
 async function start(page: Page) {
@@ -28,25 +35,26 @@ test('rich formatting, checklist toggles, favorites, colors and duplication pers
   await start(page);
   await create(page);
   const body = page.getByRole('textbox', { name: 'Note content' });
-  await page.getByRole('button', { name: 'Format text', exact: true }).click();
   await body.selectText();
+  await showFormatting(page);
   await page.getByRole('button', { name: 'Bold (Ctrl+B)', exact: true }).click();
   await expect(body.locator('strong')).toHaveText('First thought');
   await saved(page);
+  await showFormatting(page);
   await page.getByRole('button', { name: 'Checklist', exact: true }).click();
   await expect(body.locator('input[type=checkbox]')).toHaveCount(1);
   await body.locator('input[type=checkbox]').check();
   await expect(page.getByText(/1 of 1 tasks complete/)).toBeVisible();
   await saved(page);
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await page.getByRole('button', { name: 'Favorite note', exact: true }).click();
   await saved(page);
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await page.getByRole('button', { name: 'Note color', exact: true }).click();
   await page.getByRole('radio', { name: 'Sage', exact: true }).click();
   await page.keyboard.press('Escape');
   await saved(page);
-  await showNoteTools(page);
+  await showFormatting(page);
   await page.getByRole('button', { name: 'Font', exact: true }).click();
   await page.getByRole('radio', { name: 'Caveat', exact: true }).click();
   await expect(body).toHaveCSS('font-family', /Caveat/);
@@ -54,7 +62,7 @@ test('rich formatting, checklist toggles, favorites, colors and duplication pers
   await page.reload();
   await expect(body.locator('strong')).toHaveText('First thought');
   await expect(body.locator('input[type=checkbox]')).toBeChecked();
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await expect(page.getByRole('button', { name: 'Remove favorite' })).toBeVisible();
   await page.getByRole('button', { name: 'Note color', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Sage', exact: true })).toHaveAttribute(
@@ -63,14 +71,14 @@ test('rich formatting, checklist toggles, favorites, colors and duplication pers
   );
   await page.keyboard.press('Escape');
   await expect(body).toHaveCSS('font-family', /Caveat/);
-  await showNoteTools(page);
+  await showFormatting(page);
   await page.getByRole('button', { name: 'Font', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Caveat', exact: true })).toHaveAttribute(
     'aria-checked',
     'true',
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Duplicate note' }).click();
   await expect(page.getByText(/Duplicated as/)).toBeVisible();
   await closeEditor(page);
@@ -114,7 +122,7 @@ test('an attachment can be the first content of a note and persists after reload
 test('reminders, notifications, unavailable AI, and real sharing notice', async ({ page }) => {
   await start(page);
   await create(page, 'Due task');
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await page.getByRole('button', { name: 'Reminder', exact: true }).click();
   await page.locator('input[type=datetime-local]').fill('2026-01-01T10:00');
   await page.getByRole('button', { name: 'Set reminder', exact: true }).click();
@@ -122,11 +130,11 @@ test('reminders, notifications, unavailable AI, and real sharing notice', async 
   await page.keyboard.press('Escape');
   await page.reload();
   await expect(page.getByText('Reminder: Due task', { exact: true })).toBeVisible();
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await page.getByRole('button', { name: 'AI Assistant', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('AI is unavailable');
   await page.keyboard.press('Escape');
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   // Guests cannot share: they are asked to log in instead of seeing sharing controls.
   const shareDialog = page.getByRole('dialog');
@@ -135,7 +143,7 @@ test('reminders, notifications, unavailable AI, and real sharing notice', async 
   await expect(shareDialog.getByLabel('Collaborator email')).toHaveCount(0);
   await expect(shareDialog.getByRole('button', { name: 'Share note' })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await showNoteTools(page);
+  await showNoteTools(page, 'More');
   await page.getByRole('button', { name: 'Reminder', exact: true }).click();
   await page.getByRole('button', { name: 'Complete', exact: true }).click();
   await expect(page.getByText('Completed ·', { exact: false })).toBeVisible();
@@ -152,7 +160,7 @@ test('Markdown and DOCX documents import as genuine content', async ({ page }) =
   const body = page.getByRole('textbox', { name: 'Note content' });
   await expect(body.locator('h1')).toHaveText('A heading');
   await expect(body.locator('strong')).toHaveText('A bold idea');
-  await page.getByRole('button', { name: 'More note actions' }).click();
+  await showMoreActions(page);
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Export as DOCX' }).click();
   const download = await downloading;

@@ -134,7 +134,7 @@ export function TagPicker({
               aria-label="Edit tags"
             >
               <Tags />
-              <span className="hidden sm:inline">Tags</span>
+              <span className="noted-tags-label hidden sm:inline">Tags</span>
               {value.length > 0 && (
                 <span className="rounded bg-accent px-1 text-xs text-accent-foreground">
                   {value.length}

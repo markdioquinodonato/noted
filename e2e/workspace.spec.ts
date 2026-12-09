@@ -3,7 +3,10 @@ import {
   closeEditor,
   composerButton,
   expandNavigationSection,
+  isPhoneEditor,
   openNewEditor,
+  showFormatting,
+  showMoreActions,
   showNoteTools,
 } from './noteTools';
 
@@ -13,7 +16,8 @@ test('an untouched focus composer closes without leaving a blank note', async ({
   await expect(page.getByRole('textbox', { name: 'Note title' })).toBeHidden();
   await openNewEditor(page);
   await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('');
-  await expect(page.getByRole('textbox', { name: 'Note content' })).toBeFocused();
+  if (!(await isPhoneEditor(page)))
+    await expect(page.getByRole('textbox', { name: 'Note content' })).toBeFocused();
   await expect(page.getByTestId('note-list')).toBeHidden();
   await expect(page.getByRole('navigation', { name: 'Notes navigation' })).toBeHidden();
   await closeEditor(page);
@@ -29,9 +33,10 @@ test('the editor toolbar and Done fit at phone widths', async ({ page }) => {
   await page.goto('/notes');
   await openNewEditor(page);
   const controls = [
-    page.getByRole('button', { name: 'Format text', exact: true }),
-    page.getByRole('button', { name: 'Note tools', exact: true }),
-    page.getByRole('button', { name: 'More note actions', exact: true }),
+    page.getByRole('button', { name: 'Back', exact: true }),
+    page.getByRole('button', { name: 'Format', exact: true }),
+    page.getByRole('button', { name: 'Insert', exact: true }),
+    page.getByRole('button', { name: 'More', exact: true }),
     page.getByRole('button', { name: 'Done', exact: true }),
   ];
   for (const width of [412, 390, 320]) {
@@ -45,6 +50,99 @@ test('the editor toolbar and Done fit at phone widths', async ({ page }) => {
   }
   await closeEditor(page);
   await expect(composerButton(page)).toBeVisible();
+});
+
+test('the Tools panel and responsive layouts preserve the editor and its selection', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto('/notes');
+  await openNewEditor(page);
+  const tools = page.getByRole('button', { name: 'Tools', exact: true });
+  const panel = page.getByRole('complementary', { name: 'Tools', exact: true });
+  const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
+  const paper = page.locator('.noted-focus-sheet');
+  const body = page.getByRole('textbox', { name: 'Note content' });
+  await expect(panel).toBeVisible();
+  await body.fill('Keep this selection');
+  await body.selectText();
+  const narrowWidth = (await paper.boundingBox())!.width;
+  await tools.click();
+  await expect(panel).toBeHidden();
+  expect((await paper.boundingBox())!.width).toBeGreaterThan(narrowWidth);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await expect(toolbar).toBeVisible();
+  await tools.click();
+  await expect(panel).toBeVisible();
+  await expect
+    .poll(() =>
+      paper.evaluate(
+        (element) => element.parentElement!.scrollWidth - element.parentElement!.clientWidth,
+      ),
+    )
+    .toBe(0);
+  await page.setViewportSize({ width: 390, height: 745 });
+  await expect(panel).toBeHidden();
+  await showFormatting(page);
+  await toolbar.getByRole('button', { name: /^Bold/ }).click();
+  await expect(body.locator('strong')).toHaveText('Keep this selection');
+  await expect(body).toBeFocused();
+  await showFormatting(page);
+  await toolbar.getByRole('button', { name: 'Undo' }).click();
+  await expect(body.locator('strong')).toHaveCount(0);
+  await showFormatting(page);
+  await toolbar.getByRole('button', { name: 'Redo' }).click();
+  await expect(body.locator('strong')).toHaveText('Keep this selection');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByTestId('note-row').filter({ hasText: 'Keep this selection' }).click();
+  await expect(body.locator('strong')).toHaveText('Keep this selection');
+});
+
+test('phone sheets restore keyboard focus and stay above a reduced visual viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/notes');
+  await openNewEditor(page);
+  const body = page.getByRole('textbox', { name: 'Note content' });
+  await body.fill(Array.from({ length: 18 }, (_, index) => `Line ${index + 1}`).join('\n'));
+  await body.press('ControlOrMeta+End');
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, 'height', { configurable: true, value: 400 });
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  const dock = page.getByRole('group', { name: 'Note actions', exact: true });
+  const format = dock.getByRole('button', { name: 'Format' });
+  await expect
+    .poll(async () => {
+      const box = (await dock.boundingBox())!;
+      return box.y + box.height;
+    })
+    .toBeLessThanOrEqual(400);
+  await expect
+    .poll(async () => {
+      const line = (await body.locator('p').last().boundingBox())!;
+      return line.y + line.height;
+    })
+    .toBeLessThan((await dock.boundingBox())!.y);
+  await format.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'Format' });
+  await expect(sheet.getByRole('button', { name: 'Close sheet' })).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  const style = sheet.getByRole('button', { name: 'Text style' });
+  await expect(style).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(sheet.getByRole('button', { name: 'Font' })).toBeFocused();
+  const box = (await sheet.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(400);
+  await page.keyboard.press('Escape');
+  await expect(format).toBeFocused();
+  await showNoteTools(page, 'Insert');
+  await expect(page.getByRole('dialog', { name: 'Insert' })).toBeVisible();
+  await expect(sheet).toBeHidden();
 });
 
 test('Done saves typing immediately and reopens the note without library distractions', async ({
@@ -114,16 +212,19 @@ test('checklists and deeper focus preserve the same note and formatting disclosu
   await title.fill('Packing');
   await title.press('Enter');
   await expect(body).toBeFocused();
-  await expect(toolbar).toBeHidden();
-  await page.getByRole('button', { name: 'Format text', exact: true }).click();
+  const mobile = await isPhoneEditor(page);
+  await showFormatting(page);
   await expect(toolbar).toBeVisible();
   await toolbar.getByRole('button', { name: 'Checklist', exact: true }).click();
   await page.keyboard.type('Bring charger');
   await expect(body.locator('li p')).toHaveText('Bring charger');
   await body.locator('input[type=checkbox]').check();
 
-  const more = page.getByRole('button', { name: 'More note actions', exact: true });
-  await more.click();
+  const more = page.getByRole('button', {
+    name: mobile ? 'More' : 'More note actions',
+    exact: true,
+  });
+  await showMoreActions(page);
   await page.getByRole('menuitem', { name: 'Focus writing', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Exit focus writing', exact: true })).toBeVisible();
   await expect(body).toBeFocused();
@@ -131,7 +232,8 @@ test('checklists and deeper focus preserve the same note and formatting disclosu
   await expect(page.getByTestId('note-list')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
-  await expect(toolbar).toBeVisible();
+  if (mobile) await expect(toolbar).toBeHidden();
+  else await expect(toolbar).toBeVisible();
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
   await page.reload();
   await expect(title).toHaveValue('Packing');
@@ -142,7 +244,7 @@ test('checklists and deeper focus preserve the same note and formatting disclosu
   );
 });
 
-test('the dedicated editor reveals advanced tools on request', async ({ page }) => {
+test('the dedicated editor opens existing tools from the panel or sheets', async ({ page }) => {
   await page.goto('/notes');
   await openNewEditor(page);
   const titles = [
@@ -153,13 +255,8 @@ test('the dedicated editor reveals advanced tools on request', async ({ page }) 
     ['Note color', 'Note color'],
   ];
 
-  for (const [tool] of titles) {
-    if (tool !== 'Note color') {
-      await expect(page.getByRole('button', { name: tool, exact: true })).toBeHidden();
-    }
-  }
   for (const [tool, title] of titles) {
-    await showNoteTools(page);
+    await showNoteTools(page, ['Reminder', 'Note color'].includes(tool) ? 'More' : 'Insert');
     await page.getByRole('button', { name: tool, exact: true }).click();
     await expect(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
     await page.keyboard.press('Escape');

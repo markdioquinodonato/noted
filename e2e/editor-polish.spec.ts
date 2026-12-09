@@ -1,21 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { closeEditor, openNewEditor, showNoteTools } from './noteTools';
 
-test('short notes fit a modest writing surface and long notes scroll', async ({ page }) => {
+test('the writing surface fills the editor and long notes scroll', async ({ page }) => {
   await page.goto('/notes');
   await openNewEditor(page);
   const title = page.getByRole('textbox', { name: 'Note title' });
   const body = page.getByRole('textbox', { name: 'Note content' });
   const sheet = page.locator('.noted-focus-sheet');
-  await expect(body).toBeFocused();
   const fontSize = await title.evaluate((element) =>
     parseFloat(getComputedStyle(element).fontSize),
   );
   expect(fontSize).toBeLessThanOrEqual(34);
   expect(fontSize).toBeGreaterThanOrEqual(24);
   const size = await sheet.boundingBox();
-  expect(size?.width).toBeLessThanOrEqual(850);
-  expect(size?.height).toBeLessThan(360);
+  expect(size?.height).toBeGreaterThan((page.viewportSize()?.height ?? 800) / 2);
 
   await title.fill('Day notes');
   await body.fill(Array.from({ length: 40 }, (_, i) => `Line ${i + 1}`).join('\n'));
@@ -28,7 +26,6 @@ test('short notes fit a modest writing surface and long notes scroll', async ({ 
     .toBe(true);
   await closeEditor(page);
   await page.getByTestId('note-row').filter({ hasText: 'Day notes' }).click();
-  await expect(body).toBeFocused();
   await expect(body).toContainText('Line 40');
 });
 

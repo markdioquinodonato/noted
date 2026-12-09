@@ -28,105 +28,72 @@ import { postAuthNext } from '@/lib/mode';
 import type { RefObject } from 'react';
 import { TranscriptPanel } from '@/features/transcription/TranscriptPanel';
 
-type Tool = 'reminder' | 'attachments' | 'voice' | 'links' | 'sharing' | null;
+export const productivityActions = {
+  reminder: { label: 'Reminder', Icon: Bell },
+  attachments: { label: 'Attachments', Icon: Paperclip },
+  voice: { label: 'Voice', Icon: Mic },
+  links: { label: 'Linked notes', Icon: Link2 },
+  sharing: { label: 'Share', Icon: Users },
+};
+export type ProductivityTool = keyof typeof productivityActions;
+
 export function ProductivityTools({
   note,
-  disabled,
   bodyRef,
   update,
   ensureCreated,
-  initialTool = null,
+  tool,
+  setTool,
   returnFocus,
 }: {
   note: Note;
-  disabled: boolean;
   bodyRef: RefObject<RichEditorHandle | null>;
   update(patch: NoteDraft): Promise<boolean>;
   ensureCreated(): Promise<void>;
-  initialTool?: Tool;
-  returnFocus?: () => void;
+  tool: ProductivityTool | null;
+  setTool(tool: ProductivityTool | null): void;
+  returnFocus(event: Event): void;
 }) {
-  const [tool, setTool] = useState<Tool>(initialTool);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const { repo } = useRepo();
-  // Sharing needs a signed-in cloud account; guest notes live only on this device.
   const guest = repo.kind !== 'cloud';
-  const owned = !note.permission;
-  const tools = [
-    ['reminder', 'Reminder', Bell],
-    ['attachments', 'Attachments', Paperclip],
-    ['voice', 'Voice', Mic],
-    ['links', 'Linked notes', Link2],
-    ['sharing', 'Share', Users],
-  ] as const;
-  const restoreTriggerFocus = (event: Event) => {
-    if (triggerRef.current?.isConnected && !triggerRef.current.disabled) {
-      event.preventDefault();
-      triggerRef.current.focus();
-    } else if (returnFocus) {
-      event.preventDefault();
-      returnFocus();
-    }
-  };
   return (
-    <>
-      {tools
-        .filter(([key]) => owned || key === 'links')
-        .map(([key, label, Icon]) => (
-          <Button
-            key={key}
-            size="xs"
-            variant="ghost"
-            disabled={disabled}
-            aria-haspopup="dialog"
-            title={key === 'sharing' && guest ? 'Log in to share notes' : undefined}
-            onClick={(event) => {
-              triggerRef.current = event.currentTarget;
-              setTool(key);
-            }}
-          >
-            <Icon />
-            {label}
-          </Button>
-        ))}
-      <Dialog
-        open={tool !== null}
-        onOpenChange={(open) => {
-          if (!open) setTool(null);
-        }}
-      >
-        {tool === 'sharing' && guest ? (
-          <DialogContent className="sm:max-w-md" onCloseAutoFocus={restoreTriggerFocus}>
-            <ShareLoginPrompt onClose={() => setTool(null)} />
-          </DialogContent>
-        ) : (
-          <DialogContent
-            onCloseAutoFocus={restoreTriggerFocus}
-            className={`max-h-[85dvh] overflow-y-auto ${tool === 'voice' ? 'sm:max-w-4xl' : 'sm:max-w-xl'}`}
-          >
-            <DialogHeader>
-              <DialogTitle>{tools.find((t) => t[0] === tool)?.[1]}</DialogTitle>
-              <DialogDescription>
-                Tools for this note. Changes are saved to your current storage.
-              </DialogDescription>
-            </DialogHeader>
-            {tool === 'reminder' && <ReminderPanel note={note} update={update} />}
-            {tool === 'attachments' && (
-              <AttachmentPanel
-                noteId={note.id}
-                ensureCreated={ensureCreated}
-                onRecordVoice={() => setTool('voice')}
-              />
-            )}
-            {tool === 'voice' && (
-              <VoicePanel noteId={note.id} bodyRef={bodyRef} ensureCreated={ensureCreated} />
-            )}
-            {tool === 'links' && <LinkPanel noteId={note.id} bodyRef={bodyRef} />}
-            {tool === 'sharing' && <SharingPanel noteId={note.id} ensureCreated={ensureCreated} />}
-          </DialogContent>
-        )}
-      </Dialog>
-    </>
+    <Dialog
+      open={tool !== null}
+      onOpenChange={(open) => {
+        if (!open) setTool(null);
+      }}
+    >
+      {tool === 'sharing' && guest ? (
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={returnFocus}>
+          <ShareLoginPrompt onClose={() => setTool(null)} />
+        </DialogContent>
+      ) : (
+        <DialogContent
+          onCloseAutoFocus={returnFocus}
+          className={`max-h-[85dvh] overflow-y-auto ${tool === 'voice' ? 'sm:max-w-4xl' : 'sm:max-w-xl'}`}
+        >
+          <DialogHeader>
+            <DialogTitle>{tool && productivityActions[tool].label}</DialogTitle>
+            <DialogDescription>
+              Tools for this note. Changes are saved to your current storage.
+            </DialogDescription>
+          </DialogHeader>
+          {tool === 'reminder' && <ReminderPanel note={note} update={update} />}
+          {tool === 'attachments' && (
+            <AttachmentPanel
+              noteId={note.id}
+              ensureCreated={ensureCreated}
+              onRecordVoice={() => setTool('voice')}
+            />
+          )}
+          {tool === 'voice' && (
+            <VoicePanel noteId={note.id} bodyRef={bodyRef} ensureCreated={ensureCreated} />
+          )}
+          {tool === 'links' && <LinkPanel noteId={note.id} bodyRef={bodyRef} />}
+          {tool === 'sharing' && <SharingPanel noteId={note.id} ensureCreated={ensureCreated} />}
+        </DialogContent>
+      )}
+    </Dialog>
   );
 }
 

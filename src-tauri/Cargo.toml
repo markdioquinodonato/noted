@@ -1,6 +1,6 @@
 [package]
 name = "noted"
-version = "1.1.2"
+version = "1.1.5"
 description = "Noted — Smart Notepad (desktop)"
 authors = ["Noted"]
 license = "UNLICENSED"
@@ -16,12 +16,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "~2.13.0", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
+tauri-plugin-dialog = "~2.9.0"
+tauri-plugin-fs = "~2.8.0"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

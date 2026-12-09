@@ -1,11 +1,13 @@
 .noted-focus {
   --focus-paper: var(--editor);
   --focus-desk: color-mix(in oklab, var(--workspace-surface, var(--background)) 90%, var(--border));
-  --focus-width: 51rem;
+  --focus-width: 62rem;
   --focus-gutter: clamp(1rem, 3vw, 2.5rem);
+  --focus-inset: clamp(1.5rem, 4vw, 3.75rem);
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-block-size: 0;
   block-size: 100%;
   background: var(--focus-desk);
@@ -17,12 +19,14 @@
 }
 
 .noted-focus-header,
-.noted-focus-footer {
+.noted-focus-footer,
+.noted-focus-dock {
   flex: none;
   background: var(--focus-paper);
 }
 
 .noted-focus-header {
+  padding-block-start: env(safe-area-inset-top);
   border-block-end: 1px solid var(--border);
 }
 
@@ -30,82 +34,157 @@
 .noted-focus-footer-inner {
   display: flex;
   align-items: center;
-  width: min(100%, calc(var(--focus-width) + var(--focus-gutter) * 2));
-  margin-inline: auto;
-  padding-inline: var(--focus-gutter);
+  padding-inline: max(var(--focus-gutter), env(safe-area-inset-left))
+    max(var(--focus-gutter), env(safe-area-inset-right));
 }
 
 .noted-focus-toolbar {
-  justify-content: space-between;
-  gap: 0.75rem;
-  min-block-size: 3.75rem;
+  gap: 1rem;
+  min-block-size: 4rem;
 }
 
 .noted-focus-brand,
+.noted-focus-breadcrumb,
 .noted-focus-actions {
   display: flex;
   align-items: center;
 }
 
 .noted-focus-brand {
+  flex: none;
   gap: 0.55rem;
   font-size: 1.06rem;
   font-weight: 700;
   letter-spacing: -0.035em;
 }
 
+.noted-focus-breadcrumb {
+  min-inline-size: 0;
+  gap: 0.4rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.noted-focus-breadcrumb > svg {
+  inline-size: 0.875rem;
+  flex: none;
+}
+
+.noted-focus-breadcrumb > :not([aria-current]) {
+  color: var(--muted-foreground);
+}
+
+.noted-focus-breadcrumb > [aria-current] {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .noted-focus-actions {
-  gap: 0.225rem;
+  gap: 0.4rem;
+  margin-inline-start: auto;
 }
 
-.noted-focus-actions > button:not(.noted-focus-done) {
+.noted-focus-done {
   min-block-size: 2.5rem;
+  padding-inline: 1rem;
   border-radius: 0.65rem;
-}
-
-.noted-focus .noted-focus-done {
-  min-height: 2.5rem;
-  margin-inline-start: 0.4rem;
-  border-color: color-mix(in oklab, var(--primary) 24%, var(--border));
-  border-radius: 0.65rem;
-  background: var(--accent);
-  color: var(--accent-foreground);
-  box-shadow: none;
   font-weight: 650;
 }
 
-.noted-focus .noted-focus-done:hover {
-  background: color-mix(in oklab, var(--primary) 13%, var(--accent));
+.noted-focus-layout {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+}
+
+.noted-focus-layout:has(.noted-focus-panel:not([hidden])) {
+  --focus-width: 57rem;
+}
+
+.noted-focus-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.noted-focus-formatbar {
+  flex: none;
+  border-block-end: 1px solid var(--border);
+  background: var(--focus-paper);
+  padding: 0.5rem var(--focus-gutter);
+}
+
+.noted-focus-formatbar > .noted-formatting {
+  inline-size: min(100%, var(--focus-width));
+  margin-inline: auto;
+  padding-inline: var(--focus-inset);
+}
+
+.noted-formatting,
+.noted-format-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.noted-formatting {
+  gap: 0.25rem 0.4rem;
+}
+
+.noted-format-group {
+  min-inline-size: 0;
+  gap: 0.0625rem;
+}
+
+.noted-format-group + .noted-format-group {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 0.4rem;
+}
+
+.noted-format-button {
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 0.5rem;
+}
+
+.noted-format-select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  color: var(--foreground);
+}
+
+.noted-format-select > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .noted-focus-scroll {
-  position: relative;
   flex: 1;
   min-block-size: 0;
-  overflow-y: auto;
+  overflow: auto;
   overscroll-behavior: contain;
-  padding: clamp(1rem, 3dvh, 1.75rem) var(--focus-gutter);
+  scroll-padding-block: 1rem;
+  padding: clamp(0.85rem, 3dvh, 1.75rem) var(--focus-gutter);
 }
 
 .noted-focus-sheet {
-  position: relative;
-  width: min(100%, var(--focus-width));
+  display: flex;
+  flex-direction: column;
+  inline-size: min(100%, var(--focus-width));
+  min-block-size: 100%;
   margin-inline: auto;
-  padding: clamp(1.35rem, 3vw, 2.5rem) clamp(1.35rem, 4vw, 3.5rem);
+  padding: clamp(1.5rem, 4vw, 3.375rem) var(--focus-inset);
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 0.875rem;
   background: var(--focus-paper);
-  box-shadow:
-    0 1rem 3rem -1.75rem rgb(16 35 59 / 30%),
-    0 1px 4px rgb(16 35 59 / 5%);
-}
-
-.dark .noted-focus-sheet {
-  box-shadow: 0 1rem 3rem -1.75rem rgb(0 0 0 / 42%);
-}
-
-.noted-focus[data-immersive='true'] {
-  --focus-width: 56rem;
+  box-shadow: 0 1px 4px var(--workspace-shadow);
 }
 
 .noted-focus[data-immersive='true'] .noted-focus-scroll {
@@ -113,84 +192,147 @@
 }
 
 .noted-focus[data-immersive='true'] .noted-focus-sheet {
-  min-block-size: 100%;
-  border: 0;
+  border-color: transparent;
   box-shadow: none;
 }
 
 .noted-focus-title {
   display: block;
-  width: 100%;
-  min-width: 0;
-  margin-block-end: clamp(0.65rem, 1.6vw, 1.05rem);
-  padding: 0 0 0.2rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+  flex: none;
+  margin-block-end: 0.65rem;
+  padding: 0 0 0.15rem;
   overflow: hidden;
   resize: none;
   border: none;
   border-radius: 0.25rem;
   background: transparent;
   color: var(--foreground);
-  font-size: calc(clamp(1.5rem, 1.2rem + 0.85vw, 2.0625rem) * var(--font-scale, 1));
+  caret-color: var(--primary);
+  font-size: calc(clamp(1.55rem, 1.12rem + 1.25vw, 2.125rem) * var(--font-scale, 1));
   font-weight: 700;
-  line-height: 1.17;
-  letter-spacing: -0.044em;
+  line-height: 1.19;
+  letter-spacing: -0.04em;
 }
 
 .noted-focus-title::placeholder {
   color: var(--muted-foreground);
 }
 
-.noted-focus-sheet :is(.noted-focus-title, .noted-prose):focus-visible {
-  outline: none;
-  box-shadow: -3px 0 var(--primary);
+.noted-focus-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  margin-inline-start: -0.5rem;
+  margin-block-end: 1.35rem;
+}
+
+.noted-focus-metadata [data-slot='button'] {
+  max-inline-size: 100%;
+}
+
+.noted-focus-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
 }
 
 .noted-focus .noted-prose {
-  min-block-size: clamp(8rem, 19dvh, 11rem);
+  flex: 1;
+  min-block-size: 9rem;
+  min-inline-size: 0;
   padding-block-end: 0.5rem;
   border-radius: 0.2rem;
   caret-color: var(--primary);
-  overflow-wrap: anywhere;
 }
 
-.noted-focus[data-immersive='true'] .noted-prose {
-  min-block-size: 42dvh;
-}
-
-.noted-focus .noted-prose:focus-visible {
+.noted-focus-sheet :is(.noted-focus-title, .noted-prose):focus-visible {
+  outline: none;
   box-shadow: -2px 0 color-mix(in oklab, var(--primary) 55%, var(--focus-paper));
 }
 
-.noted-focus-tools:not([hidden]) {
+.noted-focus .noted-prose :is(pre, .tableWrapper) {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.noted-focus-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(13.5rem, 20vw, 17rem);
+  gap: 0.6rem;
+  padding: 1.15rem 0.85rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-inline-start: 1px solid var(--border);
+  background: var(--focus-paper);
+}
+
+.noted-tools-heading,
+.noted-mobile-sheet-heading {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  flex: none;
-  gap: 0.35rem;
-  inline-size: min(calc(100% - var(--focus-gutter) * 2), var(--focus-width));
-  max-block-size: min(34dvh, 15rem);
-  margin: 0.85rem auto 0;
-  padding: 0.55rem;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 0.8rem;
-  background: var(--focus-paper);
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 650;
 }
 
-.noted-focus-tools button {
-  min-block-size: 2.1rem;
+.noted-tools-heading {
+  padding-inline-start: 0.65rem;
 }
 
-.noted-focus .noted-formatting {
-  padding: 0.3rem;
-  border: 1px solid var(--border);
-  border-radius: 0.8rem;
-  background: var(--focus-paper);
-  box-shadow: 0 4px 14px -10px rgb(16 35 59 / 40%);
+.noted-tools-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.noted-tools-section + .noted-tools-section {
+  padding-block-start: 0.6rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.noted-tools-section > h3 {
+  padding: 0.15rem 0.65rem 0.35rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.noted-focus .noted-tools-action {
+  flex-shrink: 1;
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: 2.3rem;
+  justify-content: flex-start;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.55rem;
+  text-align: start;
+  white-space: normal;
+}
+
+.noted-focus .noted-tools-action > svg {
+  color: var(--muted-foreground);
+}
+
+.noted-focus .noted-tools-action[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--primary);
+}
+
+.noted-focus .noted-tools-action[aria-pressed='true'] > svg {
+  color: inherit;
 }
 
 .noted-focus-footer {
   border-block-start: 1px solid var(--border);
+}
+
+.noted-focus[data-mobile='false'] .noted-focus-footer,
+.noted-focus[data-immersive='true'] .noted-focus-footer {
   padding-block-end: env(safe-area-inset-bottom);
 }
 
@@ -198,8 +340,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
-  min-block-size: 2.65rem;
-  padding-block: 0.35rem;
+  min-block-size: 2.25rem;
+  padding-block: 0.3rem;
   color: var(--muted-foreground);
   font-size: 0.75rem;
 }
@@ -218,59 +360,141 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 640px) {
-  .noted-focus {
-    --focus-gutter: 0.9rem;
-  }
-
-  .noted-focus-toolbar {
-    gap: 0.5rem;
-    min-block-size: 3.5rem;
-  }
-
-  .noted-focus-actions {
-    gap: 0.125rem;
-  }
-
-  .noted-focus-actions > button:not(.noted-focus-done),
-  .noted-focus .noted-focus-done {
-    min-block-size: 2.75rem;
-    min-inline-size: 2.75rem;
-  }
-
-  .noted-focus .noted-focus-done {
-    margin-inline-start: 0.25rem;
-  }
-
-  .noted-focus-scroll {
-    padding: 0;
-    background: var(--focus-paper);
-  }
-
-  .noted-focus-sheet {
-    padding: 1.35rem 1.25rem;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  .noted-focus-tools:not([hidden]) {
-    margin-block: 0.5rem;
-  }
-
-  .noted-focus .noted-formatting-actions > span[aria-hidden='true'] {
-    display: none;
-  }
+.noted-focus[data-mobile='true'] {
+  --focus-gutter: 1rem;
+  block-size: min(100%, var(--editor-viewport-height, 100dvh));
+  margin-block-start: var(--editor-viewport-top, 0px);
+  background: var(--focus-paper);
 }
 
-@media (max-width: 480px) {
-  .noted-focus-brand > span {
-    display: none;
-  }
+[data-mobile='true'] .noted-focus-toolbar {
+  min-block-size: 3.5rem;
+  gap: 0.5rem;
+  padding-inline: max(0.625rem, env(safe-area-inset-left)) max(0.625rem, env(safe-area-inset-right));
 }
 
-@media (max-width: 375px) {
-  .noted-focus-actions > button:is([aria-label='Format text'], [aria-label='Note tools']) > span {
-    display: none;
-  }
+[data-mobile='true'] .noted-focus-toolbar button,
+[data-mobile='true'] .noted-focus-metadata button {
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+}
+
+[data-mobile='true'] .noted-focus-scroll {
+  padding: 0;
+}
+
+[data-mobile='true'] .noted-focus-sheet {
+  padding: 1.25rem max(var(--focus-gutter), env(safe-area-inset-right)) 1rem
+    max(var(--focus-gutter), env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-mobile='true'] .noted-focus-title {
+  font-size: calc(1.6rem * var(--font-scale, 1));
+  margin-block-end: 0.3rem;
+}
+
+[data-mobile='true'] .noted-focus-metadata {
+  margin-block-end: 0.75rem;
+}
+
+[data-mobile='true'] .noted-focus-metadata .noted-tags-label {
+  display: inline;
+}
+
+.noted-focus[data-mobile='true'] .noted-prose {
+  min-block-size: 5rem;
+}
+
+[data-mobile='true'] .noted-focus-footer-inner {
+  min-block-size: 1.7rem;
+}
+
+.noted-focus-dock {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.125rem max(0.5rem, env(safe-area-inset-right))
+    max(0.25rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+}
+
+.noted-focus-dock button {
+  flex-direction: column;
+  gap: 0.15rem;
+  min-block-size: 2.75rem;
+  padding: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.noted-sheet-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+.noted-mobile-sheet {
+  position: absolute;
+  z-index: 40;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  max-block-size: min(85%, 28rem);
+  padding-inline: max(0.9rem, env(safe-area-inset-left)) max(0.9rem, env(safe-area-inset-right));
+  padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-radius: 1rem 1rem 0 0;
+  background: var(--focus-paper);
+  outline: none;
+}
+
+.noted-mobile-sheet-heading {
+  flex: none;
+  padding: 0.35rem 0 0.3rem 0.5rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.noted-mobile-sheet-heading button,
+.noted-mobile-sheet .noted-tools-action,
+.noted-mobile-sheet .noted-formatting button,
+.noted-mobile-sheet [role='menuitem'],
+.noted-mobile-sheet [role='menuitemcheckbox'] {
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+}
+
+.noted-mobile-sheet-body {
+  min-block-size: 0;
+  padding: 0.5rem 0.125rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.noted-mobile-sheet .noted-formatting {
+  align-items: flex-start;
+  gap: 0.25rem 0.5rem;
+}
+
+.noted-mobile-sheet .noted-format-group:first-child {
+  flex: 0 0 100%;
+  padding-block-end: 0.35rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.noted-mobile-sheet .noted-format-group + .noted-format-group {
+  border: 0;
+  padding-inline-start: 0;
+}
+
+.noted-mobile-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.125rem 0.25rem;
+}
+
+.noted-mobile-sheet .noted-tools-section + .noted-tools-section {
+  margin-block-start: 0.35rem;
+  padding-block-start: 0.35rem;
 }

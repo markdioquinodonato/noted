@@ -28,7 +28,8 @@ test('the composer stays centered above the notes with collection controls visib
     expect(view.x + view.width).toBeLessThanOrEqual(row.x + row.width + 1);
   }
   await composer.press('Enter');
-  await expect(page.getByRole('textbox', { name: 'Note content', exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Note content', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
 });
 
 test('four note layouts change the actual cards and remember the selected view', async ({
